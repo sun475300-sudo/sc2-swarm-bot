@@ -1241,7 +1241,15 @@ class IntelManager:
                     if not hasattr(unit, "is_enemy") or unit.is_enemy:
                         continue
 
-                    type_name = getattr(unit.type_id, "name", "").upper()
+                    try:
+                        type_name = getattr(unit.type_id, "name", "").upper()
+                    except ValueError as e:
+                        errors = getattr(self, "_unknown_neutral_type_errors", set())
+                        if str(e) not in errors:
+                            errors.add(str(e))
+                            self._unknown_neutral_type_errors = errors
+                            logger.warning(f"[IntelManager] Unknown neutral type: {e}")
+                        continue
 
                     # 파괴 가능한 구조물인지 확인
                     if any(dest_type in type_name for dest_type in destructible_types):

@@ -268,6 +268,9 @@ class BattlePreparationSystem:
             return
 
         # 가장 가까운 아군 기지로 후퇴
+        if not self.bot.townhalls:
+            return
+
         retreat_pos = self.bot.townhalls.closest_to(zone.center).position
 
         for unit in our_units:
