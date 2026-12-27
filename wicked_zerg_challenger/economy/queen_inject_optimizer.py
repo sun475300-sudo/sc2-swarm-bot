@@ -260,6 +260,7 @@ class QueenInjectOptimizer:
             hatcheries, key=lambda h: self.hatchery_priorities.get(h.tag, 999)
         )
 
+        used_queen_tags = set()
         for hatchery in sorted_hatcheries:
             # * Inject 쿨다운 체크 *
             if not self._can_inject(hatchery, game_time):
@@ -270,7 +271,7 @@ class QueenInjectOptimizer:
 
             if not assigned_queen_tags:
                 # 할당된 Queen이 없으면 가장 가까운 Queen 사용
-                idle_queens = queens.idle
+                idle_queens = [q for q in queens.idle if q.tag not in used_queen_tags]
                 if idle_queens:
                     queen = min(
                         idle_queens,
@@ -285,7 +286,7 @@ class QueenInjectOptimizer:
                 for queen_tag in assigned_queen_tags:
                     queen = self.bot.units.find_by_tag(queen_tag)
 
-                    if queen and queen.energy >= self.INJECT_ENERGY_COST:
+                    if queen and queen.tag not in used_queen_tags and queen.energy >= self.INJECT_ENERGY_COST:
                         available_queen = queen
                         break
 
@@ -306,6 +307,7 @@ class QueenInjectOptimizer:
 
                 # Inject!
                 self.bot.do(queen(AbilityId.EFFECT_INJECTLARVA, hatchery))
+                used_queen_tags.add(queen.tag)
 
                 # 쿨다운 및 예상 시간 기록
                 self.inject_cooldowns[hatchery.tag] = game_time
