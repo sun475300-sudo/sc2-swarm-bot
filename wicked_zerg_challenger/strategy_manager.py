@@ -424,6 +424,7 @@ class StrategyManager:
         # Defense mode tracking (auto-exit after no attack for 120s)
         self.defense_mode_start_time = 0.0
         self.last_major_attack_time = 0.0
+        self.last_defense_timeout_time = float('-inf')
         self.defense_mode_timeout = 120.0  # seconds with no attack before exiting
 
         # Rogue Tactics 연동
@@ -1031,7 +1032,9 @@ class StrategyManager:
             return
 
         # No major attack right now - check if timeout has elapsed
-        if game_time - self.last_major_attack_time >= self.defense_mode_timeout:
+        # Rate-limit repeat exits if another rule re-enters defense.
+        if game_time - max(self.last_major_attack_time, self.last_defense_timeout_time) >= self.defense_mode_timeout:
+            self.last_defense_timeout_time = game_time
             self.current_mode = StrategyMode.NORMAL
             self._reset_min_army_for_attack()
             self.emergency_spine_requested = False
