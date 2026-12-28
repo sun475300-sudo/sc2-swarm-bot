@@ -301,9 +301,19 @@ class BoidsController:
         if not UnitTypeId or not hasattr(self.bot, "units"):
             return []
         units = self.bot.units
+        is_reserved = getattr(
+            getattr(self.bot, "unit_authority", None), "is_reserved", None
+        )
+
+        def is_available(unit) -> bool:
+            if unit.type_id not in self.combat_unit_types:
+                return False
+            # 정찰 등으로 예약된 유닛은 전투 마이크로가 움직이지 않는다
+            return is_reserved is None or is_reserved(unit.tag) is not True
+
         if hasattr(units, "filter"):
-            return units.filter(lambda u: u.type_id in self.combat_unit_types)
-        return [u for u in units if u.type_id in self.combat_unit_types]
+            return units.filter(is_available)
+        return [u for u in units if is_available(u)]
 
     async def _apply_boids(
         self, units, enemy_units, skip_units: Set[int] = None
