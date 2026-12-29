@@ -16,6 +16,8 @@ Queen Specialization Manager - 여왕 전문 분담 체제
 from enum import Enum
 from typing import Dict, List, Optional, Set
 
+from .queen_inject_optimizer import has_inject_buff, inject_reservations, issue_inject
+
 try:
     from sc2.ids.ability_id import AbilityId
     from sc2.ids.unit_typeid import UnitTypeId
@@ -167,7 +169,11 @@ class QueenSpecializationManager:
             return
 
         hatch = self._find_by_tag(hatcheries, hatch_tag)
-        if not hatch:
+        if not hatch or has_inject_buff(hatch):
+            return
+
+        used_queens, targeted = inject_reservations(self.bot)
+        if queen.tag in used_queens or hatch_tag in targeted:
             return
 
         current_time = getattr(self.bot, "time", 0.0)
@@ -190,8 +196,8 @@ class QueenSpecializationManager:
 
         # 인젝트 실행
         try:
-            self.bot.do(queen(AbilityId.EFFECT_INJECTLARVA, hatch))
-            self.last_inject_time[hatch_tag] = current_time
+            if issue_inject(self.bot, queen, hatch):
+                self.last_inject_time[hatch_tag] = current_time
         except Exception:
             pass
 

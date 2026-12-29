@@ -44,6 +44,31 @@ except ImportError:
     Unit = None
 
 
+def inject_reservations(bot):
+    """두 여왕 관리자가 같은 프레임에 이미 내린 생성 명령을 공유한다."""
+    queens, hatcheries = set(), set()
+    for action in getattr(bot, "actions", ()):
+        if action.ability == AbilityId.EFFECT_INJECTLARVA:
+            queens.add(action.unit.tag)
+            hatcheries.add(action.target.tag)
+    return queens, hatcheries
+
+
+def has_inject_buff(hatchery) -> bool:
+    for buff in getattr(hatchery, "buffs", ()):
+        name = str(buff).upper()
+        if "INJECT" in name or "LARVA" in name:
+            return True
+    return False
+
+
+def issue_inject(bot, queen, hatchery) -> bool:
+    action = queen(AbilityId.EFFECT_INJECTLARVA, hatchery)
+    if isinstance(action, bool):
+        return action
+    return bot.do(action) is not False
+
+
 class QueenRole(Enum):
     """
     * Phase 18: Queen Role Assignment System *
@@ -260,69 +285,50 @@ class QueenInjectOptimizer:
             hatcheries, key=lambda h: self.hatchery_priorities.get(h.tag, 999)
         )
 
+        used_queens, targeted = inject_reservations(self.bot)
         for hatchery in sorted_hatcheries:
-            # * Inject 쿨다운 체크 *
-            if not self._can_inject(hatchery, game_time):
+            if hatchery.tag in targeted or not self._can_inject(hatchery, game_time):
+                continue
+            if self._is_hatchery_already_injected(hatchery):
                 continue
 
-            # * 이 Hatchery에 할당된 Queen 찾기 *
-            assigned_queen_tags = self.hatchery_queens.get(hatchery.tag, set())
-
-            if not assigned_queen_tags:
-                # 할당된 Queen이 없으면 가장 가까운 Queen 사용
-                idle_queens = queens.idle
-                if idle_queens:
-                    queen = min(
-                        idle_queens,
-                        key=lambda q: q.position.distance_to(hatchery.position),
-                    )
-                else:
-                    continue
-            else:
-                # 할당된 Queen 중 사용 가능한 Queen 찾기
-                available_queen = None
-
-                for queen_tag in assigned_queen_tags:
-                    queen = self.bot.units.find_by_tag(queen_tag)
-
-                    if queen and queen.energy >= self.INJECT_ENERGY_COST:
-                        available_queen = queen
-                        break
-
-                if not available_queen:
-                    continue
-
-                queen = available_queen
-
-            # * Phase 18: 역할 체크 - Inject 역할만 인젝트 수행 *
-            if not self.can_queen_do_inject(queen.tag):
+            queen = self._select_inject_queen(queens, hatchery, used_queens)
+            if not queen or not issue_inject(self.bot, queen, hatchery):
                 continue
 
-            # * Inject 실행 *
-            if queen.energy >= self.INJECT_ENERGY_COST:
-                # Hatchery가 이미 Inject를 받고 있는지 확인
-                if self._is_hatchery_already_injected(hatchery):
-                    continue
+            used_queens.add(queen.tag)
+            targeted.add(hatchery.tag)
+            self.inject_cooldowns[hatchery.tag] = game_time
+            self.expected_inject_times[hatchery.tag] = game_time + self.INJECT_COOLDOWN
+            self.inject_retry_attempts[hatchery.tag] = 0
+            self.total_injects += 1
 
-                # Inject!
-                self.bot.do(queen(AbilityId.EFFECT_INJECTLARVA, hatchery))
+            if self.total_injects % 10 == 0:
+                role = self.get_queen_role(queen.tag)
+                self.logger.info(
+                    f"[{int(game_time)}s] * INJECT #{self.total_injects} -> Hatchery (Priority {self.hatchery_priorities.get(hatchery.tag, 0)}, Queen Role: {role.value}) *"
+                )
 
-                # 쿨다운 및 예상 시간 기록
-                self.inject_cooldowns[hatchery.tag] = game_time
-                self.expected_inject_times[hatchery.tag] = (
-                    game_time + self.INJECT_COOLDOWN
-                )  # * Phase 18
-
-                # 재시도 카운터 초기화
-                self.inject_retry_attempts[hatchery.tag] = 0  # * Phase 18
-
-                self.total_injects += 1
-
-                if self.total_injects % 10 == 0:
-                    role = self.get_queen_role(queen.tag)
-                    self.logger.info(
-                        f"[{int(game_time)}s] * INJECT #{self.total_injects} -> Hatchery (Priority {self.hatchery_priorities.get(hatchery.tag, 0)}, Queen Role: {role.value}) *"
-                    )
+    def _select_inject_queen(self, queens, hatchery, used_queens):
+        assigned = self.hatchery_queens.get(hatchery.tag)
+        candidates = (
+            (self.bot.units.find_by_tag(tag) for tag in assigned)
+            if assigned
+            else queens.idle
+        )
+        eligible = (
+            queen
+            for queen in candidates
+            if queen
+            and queen.tag not in used_queens
+            and queen.energy >= self.INJECT_ENERGY_COST
+            and self.can_queen_do_inject(queen.tag)
+        )
+        return min(
+            eligible,
+            key=lambda queen: queen.position.distance_to(hatchery.position),
+            default=None,
+        )
 
     def _can_inject(self, hatchery: Unit, game_time: float) -> bool:
         """
@@ -348,24 +354,7 @@ class QueenInjectOptimizer:
         return True
 
     def _is_hatchery_already_injected(self, hatchery: Unit) -> bool:
-        """
-        Hatchery가 이미 Inject 버프를 받고 있는지 확인
-
-        Args:
-            hatchery: 체크할 Hatchery
-
-        Returns:
-            Inject 버프 여부
-        """
-        # SC2 API를 통해 버프 확인
-        if hasattr(hatchery, "buffs"):
-            # Inject larva buff ID (정확한 ID는 SC2 API 문서 참조)
-            for buff in hatchery.buffs:
-                buff_name = str(buff).upper()
-                if "INJECT" in buff_name or "LARVA" in buff_name:
-                    return True
-
-        return False
+        return has_inject_buff(hatchery)
 
     # ========================================
     # Statistics
