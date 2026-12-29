@@ -14,7 +14,7 @@ REINFORCE 알고리즘 기반의 정책 학습 에이전트입니다.
 
 import logging
 import os
-import shutil
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -98,7 +98,8 @@ class PolicyNetwork:
 
         dz3 = probs.copy()
         dz3[action_idx] -= 1
-        dz3 *= -advantage
+        # 손실 -log(pi(a)) * advantage 의 기울기. update_weights가 빼 주므로 부호를 뒤집지 않는다.
+        dz3 *= advantage
 
         dW3 = np.outer(cache["a2"], dz3)
         db3 = dz3
@@ -249,7 +250,7 @@ class RLAgent:
 
         self.action_labels = ["ECONOMY", "AGGRESSIVE", "DEFENSIVE", "TECH", "ALL_IN"]
 
-        self._load_model()
+        self.model_loaded = self._load_model()
 
     def build_micro_observation(self, bot, units, enemy_units) -> np.ndarray:
         """Build the 16D live combat observation vector for micro inference."""
@@ -609,18 +610,23 @@ class RLAgent:
     def _load_model(self) -> bool:
         try:
             if self.model_path.exists():
-                data = np.load(str(self.model_path))
-                weights = {
-                    "W1": data["W1"],
-                    "b1": data["b1"],
-                    "W2": data["W2"],
-                    "b2": data["b2"],
-                    "W3": data["W3"],
-                    "b3": data["b3"],
-                }
+                # 파일을 닫아 두어야 Windows에서 같은 파일을 다시 저장할 수 있다.
+                with np.load(str(self.model_path)) as data:
+                    weights = {
+                        key: data[key] for key in ("W1", "b1", "W2", "b2", "W3", "b3")
+                    }
+                    baseline = float(data["baseline"][0])
+                    episode_count = int(data["episode_count"][0])
+                    # 예전 모델 파일에는 epsilon이 없다.
+                    epsilon = (
+                        float(data["epsilon"][0])
+                        if "epsilon" in data.files
+                        else self.epsilon
+                    )
                 self.policy.set_weights(weights)
-                self.baseline = float(data["baseline"][0])
-                self.episode_count = int(data["episode_count"][0])
+                self.baseline = baseline
+                self.episode_count = episode_count
+                self.epsilon = epsilon
                 logger.info(f"Model loaded from {self.model_path}")
                 return True
         except Exception as e:
@@ -760,7 +766,10 @@ class RLAgent:
     def save_model(self, path: Optional[str] = None) -> bool:
         """모델 저장 (Atomic Write)"""
         save_path = Path(path) if path else self.model_path
-        tmp_path = save_path.with_suffix(".tmp")
+        # np.savez는 .npz로 끝나지 않는 이름에 .npz를 덧붙이므로 임시 이름도 .npz로 끝낸다.
+        tmp_path = save_path.with_name(
+            f"{save_path.stem}.{os.getpid()}_{threading.get_ident()}.tmp.npz"
+        )
 
         try:
             save_path.parent.mkdir(parents=True, exist_ok=True)
@@ -775,21 +784,10 @@ class RLAgent:
                 b3=weights["b3"],
                 baseline=np.array([self.baseline]),
                 episode_count=np.array([self.episode_count]),
+                epsilon=np.array([self.epsilon]),
             )
 
-            # *** FIX: Atomic rename with Windows compatibility ***
-            if tmp_path.exists():
-                try:
-                    # Remove old file first on Windows (replace() can fail silently)
-                    if save_path.exists():
-                        save_path.unlink()
-                    # Use shutil.move() for cross-platform compatibility
-                    shutil.move(str(tmp_path), str(save_path))
-                except Exception as move_error:
-                    # Fallback: copy + delete
-                    logger.error(f"Move failed, trying copy: {move_error}")
-                    shutil.copy(str(tmp_path), str(save_path))
-                    tmp_path.unlink()
+            os.replace(tmp_path, save_path)
 
             logger.info(f"Model saved to {save_path}")
             return True

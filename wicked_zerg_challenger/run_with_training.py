@@ -3,7 +3,7 @@
 Run bot with neural network training enabled.
 
 This script starts a game and trains the neural network model in real-time.
-Model will be saved to: local_training/models/zerg_net_model.pt
+Model will be saved to: local_training/models/rl_agent_model.npz
 """
 
 import logging
@@ -83,7 +83,7 @@ def create_bot_with_training(
 ):
     """
     Create bot instance with neural network training enabled.
-    Model will be saved to: local_training/models/zerg_net_model.pt
+    Model will be saved to: local_training/models/rl_agent_model.npz
     """
     # CRITICAL: Set train_mode = True to enable neural network training
     bot_instance = WickedZergBotPro(
@@ -100,6 +100,18 @@ def main():
     import random
     import time
 
+    from tools.check_training_ready import is_ready, run_checks
+
+    checks = run_checks()
+    for check in checks:
+        level = logging.INFO if check.ok or not check.required else logging.ERROR
+        logger.log(level, f"[PREFLIGHT] {check.name}: {check.detail}")
+    if not is_ready(checks):
+        raise SystemExit(
+            "신경망 점검에 실패해 훈련을 시작하지 않습니다. "
+            "python tools/check_training_ready.py 로 확인하세요."
+        )
+
     logger.info("\n" + "=" * 70)
     logger.info("? NEURAL NETWORK TRAINING MODE (CONTINUOUS)")
     logger.info("=" * 70)
@@ -110,7 +122,7 @@ def main():
     logger.info("   ? Continuous training: Games run continuously without stopping")
     logger.info("   ? Build order comparison with pro gamer baseline")
     logger.info("   ? Auto-update learned parameters on victory")
-    logger.info("? Model save location: local_training/models/zerg_net_model.pt")
+    logger.info("? Model save location: local_training/models/rl_agent_model.npz")
     logger.info("? Build order data: local_training/scripts/learned_build_orders.json")
     logger.info("[DRONE]  Press Ctrl+C to stop training")
     logger.info("=" * 70)
@@ -786,7 +798,7 @@ def main():
     logger.info("TRAINING STOPPED")
     logger.info("=" * 70)
     logger.info(f"Total games completed: {game_count}")
-    logger.info("Model saved to: local_training/models/zerg_net_model.pt")
+    logger.info("Model saved to: local_training/models/rl_agent_model.npz")
     logger.info("You can now use this trained model in future games!")
 
     if session_manager:

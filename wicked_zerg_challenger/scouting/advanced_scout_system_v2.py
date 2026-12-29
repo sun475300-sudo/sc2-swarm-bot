@@ -46,7 +46,7 @@ except ImportError:
         pass
 
 
-from unit_authority_manager import AuthorityLevel
+from unit_authority_manager import SCOUT_LING_LIMIT, AuthorityLevel
 
 # 백과사전 임포트 (상성 데이터 활용)
 try:
@@ -70,6 +70,12 @@ except ImportError:
 
 
 class AdvancedScoutingSystemV2:
+    AUTHORITY_NAME = "AdvancedScoutingV2"
+    MAX_ZERGLING_PATROLS = SCOUT_LING_LIMIT
+    # 목표에 닿지 못한 정찰이 자리를 계속 차지하지 않도록 하는 제한 시간(초)
+    SCOUT_TIMEOUT = {"ZERGLING": 120.0, "DRONE": 120.0}
+    DEFAULT_SCOUT_TIMEOUT = 240.0
+
     def __init__(self, bot: BotAI):
         self.bot = bot
         self.logger = get_logger("AdvScoutV2")
@@ -296,6 +302,11 @@ class AdvancedScoutingSystemV2:
                 self.scouts_lost += 1  # * Phase 17: 정찰 유닛 손실 추적 *
                 continue
 
+            # 예약 갱신. 방어 등 상위 임무가 가져갔으면 명령 없이 넘겨준다
+            if not self._request_authority(unit):
+                to_remove.append(tag)
+                continue
+
             # 순찰/감시탑/드롭감시 모드 유닛은 별도 관리
             mode = info.get("mode", "scout")
             if mode in ("patrol", "watchtower", "drop_watch"):
@@ -322,7 +333,14 @@ class AdvancedScoutingSystemV2:
                 safe_pos = self._find_safe_detour(unit, info["target"])
                 if safe_pos:
                     self.bot.do(unit.move(safe_pos))
+                    info["detoured"] = True
+                    if self._scout_timed_out(info):
+                        self.last_scouted_at[info["target"]] = self.bot.time
+                        to_remove.append(tag)
                     continue
+            elif info.pop("detoured", False):
+                # 우회가 끝나면 원래 목표로 다시 이동
+                self.bot.do(unit.move(info["target"]))
 
             # 목표 도달 (시야 범위 내)
             target = info["target"]
@@ -339,15 +357,72 @@ class AdvancedScoutingSystemV2:
                     self.roadmap_scouting.record_scouted_location(
                         target, info.get("label")
                     )
-
-                # 권한 해제
-                if hasattr(self.bot, "unit_authority"):
-                    self.bot.unit_authority.release_unit(tag, "AdvancedScoutingV2")
-
-                # 정찰 완료 후 복귀 또는 순찰 등 추가 로직 가능
+            elif self._scout_timed_out(info):
+                self.last_scouted_at[target] = self.bot.time
+                to_remove.append(tag)
 
         for tag in to_remove:
-            del self.active_scouts[tag]
+            self._release_scout(tag)
+
+    def _scout_timed_out(self, info: dict) -> bool:
+        limit = self.SCOUT_TIMEOUT.get(info.get("type"), self.DEFAULT_SCOUT_TIMEOUT)
+        return self.bot.time - info.get("start_time", self.bot.time) > limit
+
+    def _release_scout(self, tag: int) -> None:
+        """정찰 임무를 끝내고 이 유닛에 대한 모든 기록과 권한을 정리"""
+        self.active_scouts.pop(tag, None)
+        self._patrol_units.discard(tag)
+        self._patrol_index.pop(tag, None)
+        for pos, claimer in list(self._watchtower_claimers.items()):
+            if claimer == tag:
+                del self._watchtower_claimers[pos]
+        if self.roadmap_scouting:
+            self.roadmap_scouting.release_scout(tag)
+        authority = getattr(self.bot, "unit_authority", None)
+        if authority:
+            authority.release_unit(tag, self.AUTHORITY_NAME)
+
+    def _count_scouts(self, unit_type: str, mode: str = "scout") -> int:
+        return sum(
+            1
+            for info in self.active_scouts.values()
+            if info.get("type") == unit_type and info.get("mode", "scout") == mode
+        )
+
+    def _can_scout(self, unit) -> bool:
+        """다른 임무가 없고 교전 중이 아닌 유닛만 정찰 후보로 삼는다"""
+        if unit.tag in self.active_scouts or unit.tag in self._patrol_units:
+            return False
+        authority = getattr(self.bot, "unit_authority", None)
+        if authority and not authority.can_reserve(unit.tag, self.AUTHORITY_NAME):
+            return False
+        return not self._scout_is_threatened(unit)
+
+    def _has_free_ling_slot(self) -> bool:
+        authority = getattr(self.bot, "unit_authority", None)
+        return not authority or authority.has_free_scout_ling_slot()
+
+    def _borrow_patrol_ling(self, target: Point2) -> Optional[Unit]:
+        """
+        전용 저글링이 모두 배정됐으면 순찰 중인 한 마리를 정찰로 돌린다.
+
+        동시에 한 마리만 돌려 나머지는 순찰을 계속하고, 정찰이 끝나면 순찰로 다시 뽑힌다.
+        """
+        if self._count_scouts("ZERGLING"):
+            return None
+        patrols = [
+            unit
+            for tag, info in self.active_scouts.items()
+            if info.get("label") == "zergling_patrol"
+            and (unit := self.bot.units.find_by_tag(tag))
+            and not self._scout_is_threatened(unit)
+        ]
+        return min(patrols, key=lambda u: u.distance_to(target), default=None)
+
+    def _enemy_can_drop(self) -> bool:
+        race = getattr(self.bot, "enemy_race", None)
+        name = str(getattr(race, "name", race)).upper()
+        return name in {"TERRAN", "PROTOSS"}
 
     def _send_new_scout(self) -> bool:
         """새로운 정찰 유닛 파견 + 중반 이후 순찰 트리거"""
@@ -362,6 +437,15 @@ class AdvancedScoutingSystemV2:
         """
         특정 유닛 타입을 강제하거나 일반적인 로직으로 정찰 유닛 파견
         """
+        if force_unit_type == UnitTypeId.OVERLORD:
+            if self._count_scouts("OVERLORD") >= self.MAX_SCOUTS["OVERLORD"]:
+                return False
+        elif force_unit_type == UnitTypeId.ZERGLING:
+            if self._count_scouts("ZERGLING", "patrol") >= self.MAX_ZERGLING_PATROLS:
+                return False
+            if not self._has_free_ling_slot():
+                return False
+
         label = None
         if self.roadmap_scouting and force_unit_type == UnitTypeId.OVERLORD:
             target = self.roadmap_scouting.select_overlord_scout_target(
@@ -385,9 +469,7 @@ class AdvancedScoutingSystemV2:
         # 유닛 선택 (강제 타입이 있으면 해당 타입만, 없으면 일반 로직)
         scout_unit = None
         if force_unit_type:
-            available_units = self.bot.units(force_unit_type).filter(
-                lambda u: u.tag not in self.active_scouts
-            )
+            available_units = self.bot.units(force_unit_type).filter(self._can_scout)
             if force_unit_type == UnitTypeId.OVERLORD:
                 # 대군주 속업 체크 (속업 안 되어있으면 정찰 지양하지만 강제라면 수행)
                 if self._has_units(available_units):
@@ -403,6 +485,9 @@ class AdvancedScoutingSystemV2:
 
         # 정찰 명령
         if self._request_authority(scout_unit):
+            if self.roadmap_scouting:
+                # 순찰에서 돌려 쓴 저글링에 순찰 명령이 겹치지 않게 한다
+                self.roadmap_scouting.release_scout(scout_unit.tag)
             self.bot.do(scout_unit.move(target))
             self.active_scouts[scout_unit.tag] = {
                 "type": scout_unit.type_id.name,
@@ -433,7 +518,9 @@ class AdvancedScoutingSystemV2:
             return False
 
         replacement = self.roadmap_scouting.get_replacement_overlord(target)
-        if not replacement or not self._request_authority(replacement):
+        if not replacement or replacement.tag in self.active_scouts:
+            return False
+        if not self._request_authority(replacement):
             return False
 
         self.bot.do(replacement.move(target))
@@ -518,7 +605,7 @@ class AdvancedScoutingSystemV2:
         if enemy_race:
             if self.bot.enemy_start_locations:
                 enemy_main = self.bot.enemy_start_locations[0]
-                if enemy_race in {self.bot.Race.Terran, self.bot.Race.Protoss}:
+                if self._enemy_can_drop():
                     corners = [
                         enemy_main.offset((10, 10)),
                         enemy_main.offset((-10, 10)),
@@ -611,23 +698,20 @@ class AdvancedScoutingSystemV2:
         """목표와 상황에 맞는 정찰 유닛 선택"""
 
         # 1. 감시군주 (은폐 감지 필요 시 or 안전한 공중 정찰)
-        active_overseers = len(
-            [s for s in self.active_scouts.values() if s["type"] == "OVERSEER"]
-        )
+        active_overseers = self._count_scouts("OVERSEER")
         if active_overseers < self.MAX_SCOUTS["OVERSEER"]:
-            overseers = self.bot.units(UnitTypeId.OVERSEER).filter(
-                lambda u: u.tag not in self.active_scouts
-            )
+            overseers = self.bot.units(UnitTypeId.OVERSEER).filter(self._can_scout)
             if self._has_units(overseers):
                 return overseers.closest_to(target)
 
         # 2. 저글링 (빠른 기동성)
-        active_lings = len(
-            [s for s in self.active_scouts.values() if s["type"] == "ZERGLING"]
-        )
-        if active_lings < self.MAX_SCOUTS["ZERGLING"]:
+        if not self._has_free_ling_slot():
+            patrol_ling = self._borrow_patrol_ling(target)
+            if patrol_ling:
+                return patrol_ling
+        elif self._count_scouts("ZERGLING") < self.MAX_SCOUTS["ZERGLING"]:
             zerglings = self.bot.units(UnitTypeId.ZERGLING).filter(
-                lambda u: u.tag not in self.active_scouts and not u.is_burrowed
+                lambda u: not u.is_burrowed and self._can_scout(u)
             )
             if self._has_units(zerglings):
                 return zerglings.closest_to(target)
@@ -636,20 +720,18 @@ class AdvancedScoutingSystemV2:
         movement_speed = self.bot.state.upgrades
         has_speed = UpgradeId.OVERLORDSPEED in movement_speed
 
-        active_overlords = len(
-            [s for s in self.active_scouts.values() if s["type"] == "OVERLORD"]
-        )
+        active_overlords = self._count_scouts("OVERLORD")
         # 속업 되어있고, 인구수가 넉넉할 때만 (안전)
         if has_speed and active_overlords < self.MAX_SCOUTS["OVERLORD"]:
-            overlords = self.bot.units(UnitTypeId.OVERLORD).filter(
-                lambda u: u.tag not in self.active_scouts
-            )
+            overlords = self.bot.units(UnitTypeId.OVERLORD).filter(self._can_scout)
             if self._has_units(overlords):
                 return overlords.closest_to(target)
 
         # 4. 일꾼 (극초반)
         if self.bot.time < 180 and len(self.active_scouts) == 0:
-            workers = self.bot.workers.filter(lambda u: not u.is_carrying_resource)
+            workers = self.bot.workers.filter(
+                lambda u: not u.is_carrying_resource and self._can_scout(u)
+            )
             if self._has_units(workers):
                 return workers.closest_to(target)
 
@@ -657,12 +739,13 @@ class AdvancedScoutingSystemV2:
 
     def _request_authority(self, unit: Unit) -> bool:
         """Unit Authority Manager에 권한 요청"""
-        if not hasattr(self.bot, "unit_authority"):
+        authority = getattr(self.bot, "unit_authority", None)
+        if not authority:
             return True
 
-        return self.bot.unit_authority.request_unit(
+        return authority.reserve_unit(
             unit_tag=unit.tag,
-            requester="AdvancedScoutingV2",
+            requester=self.AUTHORITY_NAME,
             level=AuthorityLevel.SCOUTING,
         )
 
@@ -1018,12 +1101,7 @@ class AdvancedScoutingSystemV2:
                     to_remove.append(tag)
 
         for tag in to_remove:
-            self._patrol_units.discard(tag)
-            self._patrol_index.pop(tag, None)
-            # active_scouts에서도 제거
-            self.active_scouts.pop(tag, None)
-            if hasattr(self.bot, "unit_authority"):
-                self.bot.unit_authority.release_unit(tag, "AdvancedScoutingV2")
+            self._release_scout(tag)
 
     def _get_unit_patrol_route(self, tag: int) -> Optional[List[Point2]]:
         """유닛 태그에서 순찰 경로 찾기"""
@@ -1053,10 +1131,9 @@ class AdvancedScoutingSystemV2:
                 return False
 
         # 유닛 선택
-        available = self.bot.units(unit_type).filter(
-            lambda u: u.tag not in self.active_scouts
-            and u.tag not in self._patrol_units
-        )
+        if unit_type == UnitTypeId.ZERGLING and not self._has_free_ling_slot():
+            return False
+        available = self.bot.units(unit_type).filter(self._can_scout)
         # 오버로드는 다른 시스템이 관리하지 않는 것만
         if unit_type == UnitTypeId.OVERLORD:
             available = available.idle
@@ -1110,15 +1187,14 @@ class AdvancedScoutingSystemV2:
             # 이미 아군 유닛이 근처에 있으면 스킵
             nearby_units = self.bot.units.closer_than(3, tower_pos)
             if self._has_units(nearby_units):
-                # 가장 가까운 유닛을 수비병으로 등록
-                self._watchtower_claimers[tower_pos] = nearby_units.first.tag
+                # 지나가던 유닛일 수 있으므로 수비병으로 등록하지 않는다
                 continue
 
             # 저글링 파견
+            if not self._has_free_ling_slot():
+                break
             zerglings = self.bot.units(UnitTypeId.ZERGLING).filter(
-                lambda u: u.tag not in self.active_scouts
-                and u.tag not in self._patrol_units
-                and not u.is_burrowed
+                lambda u: not u.is_burrowed and self._can_scout(u)
             )
             if not self._has_units(zerglings):
                 continue
@@ -1150,19 +1226,8 @@ class AdvancedScoutingSystemV2:
         오버로드를 드롭 접근 경로에 배치하여 조기 경보.
         중반 이후(5분+) 테란/프로토스 상대로 활성화.
         """
-        enemy_race = getattr(self.bot, "enemy_race", None)
-        if not enemy_race:
-            return
-
         # 테란(메디백 드롭), 프로토스(프리즘 드롭)일 때만
-        is_drop_race = False
-        try:
-            if enemy_race in {self.bot.Race.Terran, self.bot.Race.Protoss}:
-                is_drop_race = True
-        except (AttributeError, TypeError):
-            pass
-
-        if not is_drop_race:
+        if not self._enemy_can_drop():
             return
 
         # 드롭 감시에 오버로드 최대 2기 배정
@@ -1184,10 +1249,7 @@ class AdvancedScoutingSystemV2:
             if already_watched:
                 continue
 
-            overlords = self.bot.units(UnitTypeId.OVERLORD).idle.filter(
-                lambda u: u.tag not in self.active_scouts
-                and u.tag not in self._patrol_units
-            )
+            overlords = self.bot.units(UnitTypeId.OVERLORD).idle.filter(self._can_scout)
             if not self._has_units(overlords):
                 break
 

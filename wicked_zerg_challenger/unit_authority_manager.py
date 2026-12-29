@@ -12,10 +12,18 @@ from utils.logger import get_logger
 
 try:
     from sc2.bot_ai import BotAI
+    from sc2.ids.unit_typeid import UnitTypeId
 except ImportError:
 
     class BotAI:
         pass
+
+    class UnitTypeId:
+        ZERGLING = "ZERGLING"
+
+
+# 정찰 전용 저글링 수. 초반 정찰과 상시 정찰을 합친 한도이며 나머지는 전투에 남긴다.
+SCOUT_LING_LIMIT = 2
 
 
 class AuthorityLevel(IntEnum):
@@ -44,6 +52,8 @@ class UnitAuthority:
         self.level = level
         self.request_time = request_time
         self.last_command_time = request_time
+        # 예약된 유닛은 DEFENSE 미만의 요청으로는 빼앗기지 않는다
+        self.reserved = False
 
 
 class UnitAuthorityManager:
@@ -101,6 +111,8 @@ class UnitAuthorityManager:
             if current.owner == requester:
                 current.last_command_time = game_time
                 return True
+            if current.reserved and level < AuthorityLevel.DEFENSE:
+                return False
             if level > current.level:
                 self._transfer_authority(unit_tag, requester, level, game_time)
                 self.total_conflicts += 1
@@ -112,6 +124,55 @@ class UnitAuthorityManager:
         )
         self.system_units[requester].add(unit_tag)
         return True
+
+    def can_reserve(self, unit_tag: int, requester: str) -> bool:
+        """requester가 이 유닛을 예약할 수 있는지 확인 (상태는 바꾸지 않음)"""
+        current = self.authorities.get(unit_tag)
+        if current is None or current.owner == requester:
+            return True
+        return not current.reserved and current.level < AuthorityLevel.DEFENSE
+
+    def reserve_unit(
+        self,
+        unit_tag: int,
+        requester: str,
+        level: AuthorityLevel = AuthorityLevel.SCOUTING,
+    ) -> bool:
+        """
+        유닛을 한 임무에 예약한다.
+
+        CombatManager는 매 스텝 모든 전투 유닛을 COMBAT으로 요청하므로, 레벨만
+        비교하면 SCOUTING 유닛은 임무를 유지할 수 없다. 예약은 전투 권한보다
+        우선하지만 DEFENSE 이상에는 양보하고, 갱신하지 않으면 똑같이 만료된다.
+        """
+        if not self.can_reserve(unit_tag, requester):
+            return False
+        game_time = getattr(self.bot, "time", 0)
+        current = self.authorities.get(unit_tag)
+        if current is None:
+            self.authorities[unit_tag] = UnitAuthority(
+                unit_tag, requester, level, game_time
+            )
+            self.system_units[requester].add(unit_tag)
+        elif current.owner != requester:
+            self._transfer_authority(unit_tag, requester, level, game_time)
+        auth = self.authorities[unit_tag]
+        auth.last_command_time = game_time
+        auth.reserved = True
+        return True
+
+    def has_free_scout_ling_slot(self) -> bool:
+        """정찰 전용 저글링을 더 예약할 수 있는지 확인 (죽은 저글링은 세지 않음)"""
+        reserved = sum(
+            1
+            for ling in self.bot.units(UnitTypeId.ZERGLING)
+            if self.is_reserved(ling.tag)
+        )
+        return reserved < SCOUT_LING_LIMIT
+
+    def is_reserved(self, unit_tag: int) -> bool:
+        current = self.authorities.get(unit_tag)
+        return current is not None and current.reserved
 
     def release_unit(self, unit_tag: int, releaser: str) -> bool:
         if unit_tag not in self.authorities:

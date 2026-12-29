@@ -9,6 +9,8 @@ opening decisions can consume the scout state reliably.
 import logging
 from typing import Any, Dict, List, Optional, Set
 
+from unit_authority_manager import SCOUT_LING_LIMIT
+
 logger = logging.getLogger("EarlyScoutSystem")
 
 try:
@@ -55,12 +57,14 @@ TOWNHALL_TYPE_NAMES = {
 class EarlyScoutSystem:
     """Controls early scouting and exposes stable blackboard state."""
 
+    AUTHORITY_NAME = "EarlyScout"
+
     def __init__(self, bot: BotAI):
         self.bot = bot
         self.early_game_threshold = 300.0
 
         self.scout_ling_tags: List[int] = []
-        self.max_scout_lings = 3
+        self.max_scout_lings = SCOUT_LING_LIMIT
         self.ling_scouts_assigned = False
 
         self.scout_overlord_tag: Optional[int] = None
@@ -88,6 +92,34 @@ class EarlyScoutSystem:
         self._last_rescout_time = 0.0
         self._overlord_rescout_interval = 30.0  # Re-scout enemy base every 30s
         self._last_overlord_rescout_time = 0.0
+        self._midgame_ling_tag: Optional[int] = None
+
+    def _reserve(self, unit: Any) -> bool:
+        """전투 시스템이 정찰 유닛을 가져가지 않도록 예약하고 갱신한다."""
+        authority = getattr(self.bot, "unit_authority", None)
+        if not authority:
+            return True
+        return authority.reserve_unit(unit.tag, self.AUTHORITY_NAME)
+
+    def _can_reserve(self, unit: Any) -> bool:
+        authority = getattr(self.bot, "unit_authority", None)
+        return not authority or authority.can_reserve(unit.tag, self.AUTHORITY_NAME)
+
+    def _has_free_ling_slot(self) -> bool:
+        authority = getattr(self.bot, "unit_authority", None)
+        return not authority or authority.has_free_scout_ling_slot()
+
+    def _release(self, tag: Optional[int]) -> None:
+        authority = getattr(self.bot, "unit_authority", None)
+        if authority and tag is not None:
+            authority.release_unit(tag, self.AUTHORITY_NAME)
+
+    def _release_ling_scout(self, tag: int) -> None:
+        if tag in self.scout_ling_tags:
+            self.scout_ling_tags.remove(tag)
+        self.ling_waypoints.pop(tag, None)
+        self.ling_current_wp.pop(tag, None)
+        self._release(tag)
 
     def _get_blackboard(self) -> Any:
         return getattr(self.bot, "blackboard", None)
@@ -166,6 +198,9 @@ class EarlyScoutSystem:
                 await self._assign_zergling_scouts()
             if self.scout_ling_tags:
                 await self._manage_zergling_scouts()
+        else:
+            for tag in list(self.scout_ling_tags):
+                self._release_ling_scout(tag)
 
         if not self.overlord_scout_sent and self.bot.time > 5:
             await self._send_overlord_scout()
@@ -201,7 +236,15 @@ class EarlyScoutSystem:
         enemy_start = self.bot.enemy_start_locations[0]
         our_base = self.bot.start_location
         map_center = self.bot.game_info.map_center
-        scout_lings = zerglings.take(self.max_scout_lings)
+        # 초반 방어 병력이 남도록 절반까지만 정찰에 쓴다
+        scout_count = min(self.max_scout_lings, max(1, int(zerglings.amount) // 2))
+        scout_lings = [
+            ling
+            for ling in zerglings.take(scout_count)
+            if self._has_free_ling_slot() and self._reserve(ling)
+        ]
+        if not scout_lings:
+            return
 
         for index, ling in enumerate(scout_lings):
             self.scout_ling_tags.append(ling.tag)
@@ -231,8 +274,16 @@ class EarlyScoutSystem:
     async def _manage_zergling_scouts(self) -> None:
         alive_scouts = self.bot.units(UnitTypeId.ZERGLING).tags_in(self.scout_ling_tags)
 
+        alive_tags = {ling.tag for ling in alive_scouts}
+        for tag in list(self.scout_ling_tags):
+            if tag not in alive_tags:
+                self._release_ling_scout(tag)
+
         for ling in alive_scouts:
             if ling.tag not in self.ling_waypoints:
+                continue
+            if not self._reserve(ling):
+                self._release_ling_scout(ling.tag)
                 continue
 
             waypoints = self.ling_waypoints[ling.tag]
@@ -251,6 +302,8 @@ class EarlyScoutSystem:
                 if self.ling_current_wp[ling.tag] < len(waypoints):
                     next_target = waypoints[self.ling_current_wp[ling.tag]]
                     self.bot.do(ling.move(next_target))
+                else:
+                    self._release_ling_scout(ling.tag)
 
     async def _send_overlord_scout(self) -> None:
         overlords = self.bot.units(UnitTypeId.OVERLORD)
@@ -258,6 +311,8 @@ class EarlyScoutSystem:
             return
 
         scout_ol = overlords.first
+        if not self._reserve(scout_ol):
+            return
         self.scout_overlord_tag = scout_ol.tag
 
         map_center = self.bot.game_info.map_center
@@ -288,12 +343,18 @@ class EarlyScoutSystem:
             [self.scout_overlord_tag]
         )
         if not overlords:
+            self._release(self.scout_overlord_tag)
             self.scout_overlord_tag = None
             self.overlord_scout_sent = False
             return
 
         scout_ol = overlords.first
         if self.overlord_current_wp >= len(self.overlord_waypoints):
+            self._release(self.scout_overlord_tag)
+            return
+        if not self._reserve(scout_ol):
+            # 상위 임무가 가져갔으므로 놓아주고 다음 주기에 다시 뽑는다
+            self.scout_overlord_tag = None
             return
 
         target = self.overlord_waypoints[self.overlord_current_wp]
@@ -302,6 +363,9 @@ class EarlyScoutSystem:
             if self.overlord_current_wp < len(self.overlord_waypoints):
                 next_target = self.overlord_waypoints[self.overlord_current_wp]
                 self.bot.do(scout_ol.move(next_target))
+        elif getattr(scout_ol, "is_idle", False) is True:
+            # 위협을 피하느라 경로를 벗어났으면 다시 이동
+            self.bot.do(scout_ol.move(target))
 
     async def _send_overlord_rescout(self) -> None:
         """Periodically re-send an overlord to scout the enemy base every 30s."""
@@ -309,16 +373,29 @@ class EarlyScoutSystem:
         if not overlords or not self.bot.enemy_start_locations:
             return
 
+        # Overlords are slow: let the current scout finish its route first
+        if self.scout_overlord_tag and self.overlord_current_wp < len(
+            self.overlord_waypoints
+        ):
+            return
+
         # Pick an overlord that isn't already actively scouting
-        available = overlords.filter(lambda u: u.tag != self.scout_overlord_tag)
+        available = overlords.filter(
+            lambda u: u.tag != self.scout_overlord_tag and self._can_reserve(u)
+        )
         if not available:
-            available = overlords
+            available = overlords.filter(self._can_reserve)
+        if not available:
+            return
 
         enemy_start = self.bot.enemy_start_locations[0]
         map_center = self.bot.game_info.map_center
         enemy_natural = self._get_enemy_natural_location() or map_center
 
         scout_ol = available.closest_to(enemy_start)
+        if not self._reserve(scout_ol):
+            return
+        self._release_previous_overlord(scout_ol.tag)
         self.scout_overlord_tag = scout_ol.tag
 
         self.overlord_waypoints = [
@@ -331,6 +408,10 @@ class EarlyScoutSystem:
         self.bot.do(scout_ol.move(self.overlord_waypoints[0]))
         self._last_overlord_rescout_time = self.bot.time
         logger.info(f"[EARLY_SCOUT] Overlord re-scout sent at {int(self.bot.time)}s")
+
+    def _release_previous_overlord(self, new_tag: int) -> None:
+        if self.scout_overlord_tag != new_tag:
+            self._release(self.scout_overlord_tag)
 
     async def _analyze_enemy_info(self) -> None:
         structures = getattr(self.bot, "enemy_structures", None)
@@ -373,6 +454,13 @@ class EarlyScoutSystem:
 
     async def _mid_game_rescouting(self) -> None:
         """Mid-game: Zergling patrols the whole map every 60 seconds."""
+        if self._midgame_ling_tag is not None:
+            current = self.bot.units.find_by_tag(self._midgame_ling_tag)
+            if current and not current.is_idle and self._reserve(current):
+                return  # 아직 순찰 중
+            self._release(self._midgame_ling_tag)
+            self._midgame_ling_tag = None
+
         if self.bot.time - self._last_rescout_time < 60.0:
             return
         self._last_rescout_time = self.bot.time
@@ -402,7 +490,15 @@ class EarlyScoutSystem:
                     patrol_targets.append(exp)
 
         # Send a zergling on patrol through all waypoints
-        scout_ling = zerglings.closest_to(enemy_start)
+        if not self._has_free_ling_slot():
+            return  # 전용 저글링이 이미 모두 정찰 중
+        available = zerglings.filter(self._can_reserve)
+        if not available:
+            return
+        scout_ling = available.closest_to(enemy_start)
+        if not self._reserve(scout_ling):
+            return
+        self._midgame_ling_tag = scout_ling.tag
         for i, target in enumerate(patrol_targets):
             if i == 0:
                 self.bot.do(scout_ling.move(target))

@@ -181,6 +181,12 @@ class ScoutingSystem:
         self._issue(zergling.move(target))
         return True
 
+    def release_scout(self, tag: int) -> None:
+        """임무가 끝난 유닛을 순찰/정찰 목록에서 제거"""
+        self.overlord_scout_tags.discard(tag)
+        self.zergling_patrol_tags.discard(tag)
+        self.zergling_route_index.pop(tag, None)
+
     def update_zergling_patrols(self) -> None:
         route = self.generate_zergling_patrol_route()
         if not route:
