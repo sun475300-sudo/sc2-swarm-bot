@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "timestamp": "2026-12-29T02:36:39.500555+00:00",
-  "finished_at": "2026-12-29T02:51:57.118785+00:00",
+  "timestamp": "2026-12-29T03:53:37.230428+00:00",
+  "finished_at": "2026-12-29T04:02:31.604133+00:00",
   "evidence": "real_game",
   "status": "passed",
   "total_games": 2,
@@ -11,7 +11,7 @@
   "errors": 0,
   "completed_games": 2,
   "win_rate": 0.0,
-  "source_commit": "1a2ea42ffc2cb059337eed52d90b92cbe0091010",
+  "source_commit": "bd53ff3cc53f7e2c2ce4cbb95f4cc0e1fa808a8b",
   "source_dirty": false,
   "packages": {
     "burnysc2": "7.3.0",
@@ -20,7 +20,7 @@
   },
   "min_win_rate": null,
   "gate_passed": true,
-  "total_time_minutes": 15.294,
+  "total_time_minutes": 8.906,
   "gpu": "CPU",
   "settings": {
     "opponent": "Terran",
@@ -63,7 +63,7 @@
       "replay_path": null,
       "result": "LOSS",
       "won": false,
-      "time_seconds": 603.172
+      "time_seconds": 492.938
     },
     {
       "map": "AbyssalReefLE",
@@ -74,19 +74,19 @@
       "replay_path": null,
       "result": "LOSS",
       "won": false,
-      "time_seconds": 859.056
+      "time_seconds": 533.328
     }
   ],
   "runs": [
     {
       "random_seed": 0,
-      "timestamp": "2026-12-29T02:36:39.500555+00:00",
-      "finished_at": "2026-12-29T02:46:42.681314+00:00"
+      "timestamp": "2026-12-29T03:53:37.230428+00:00",
+      "finished_at": "2026-12-29T04:01:50.219370+00:00"
     },
     {
       "random_seed": 1,
-      "timestamp": "2026-12-29T02:37:37.992737+00:00",
-      "finished_at": "2026-12-29T02:51:57.118785+00:00"
+      "timestamp": "2026-12-29T03:53:38.214739+00:00",
+      "finished_at": "2026-12-29T04:02:31.604133+00:00"
     }
   ]
 }

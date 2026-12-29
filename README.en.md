@@ -77,7 +77,8 @@ For a series, change `--games` and set `--min-win-rate 90` to enforce a 90% targ
 | Evidence | What it shows |
 | --- | --- |
 | [Automated checks](README.md#현재-상태) · [JSON](data/reports/readiness.json) | GitHub Actions checks the code and builds the competition package. Each result identifies the revision tested. |
-| [First match](docs/reports/2026-12-29-terran.md) · [Scouting](docs/reports/2026-12-29-scout.md) · [Worker defense](docs/reports/2026-12-29-workers.md) · [Latest match data](data/reports/medium-terran.json) | On Abyssal Reef LE against Medium Terran, the worker evacuation revision had more active workers at 10 minutes in both seeds. It lost both games. The previous revision won one of two. |
+| [First match](docs/reports/2026-12-29-terran.md) · [Scouting](docs/reports/2026-12-29-scout.md) · [Worker defense](docs/reports/2026-12-29-workers.md) | The worker evacuation revision had more active workers at 10 minutes in both seeds. It lost both games. The previous revision won one of two. |
+| [Siege tanks and scouting](docs/reports/2026-12-29-tanks.md) · [Latest match data](data/reports/medium-terran.json) | The latest bot produced Ravagers in both games against Medium Terran on Abyssal Reef LE. It lost both games. In seed 0, sieged tanks killed 29 Drones in about 31 seconds. |
 
 The [roadmap](ROADMAP.md) targets a win rate of at least 90% against the built-in Medium AI and participation in [AI Arena](https://aiarena.net). Two matches per revision are too small a sample to assess that target. The next evaluation calls for [30 games per opposing race](ROADMAP.md#남은-일).
 

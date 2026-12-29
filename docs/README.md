@@ -7,7 +7,7 @@
 | --- | --- |
 | 내장 AI와 대전하기 | [엔진과 맵 준비](#엔진과-맵-준비) · [한 경기 실행](#한-경기-실행) · [여러 경기 실행](#여러-경기-실행과-승률-판정) |
 | 승패와 승률 확인하기 | [결과 JSON 읽기](#결과-json-읽기) · [최근 테란전 원자료](../data/reports/medium-terran.json) |
-| 테란전 비교하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [일꾼 대피와 전차 피해](reports/2026-12-29-workers.md) |
+| 테란전 비교하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [일꾼 대피와 전차 피해](reports/2026-12-29-workers.md) · [궤멸충 생산과 여왕 명령](reports/2026-12-29-tanks.md) |
 | 자동 테스트 결과 확인하기 | [검사 대상과 결과](../data/reports/readiness.json) · [README 상태표](../README.md#현재-상태) |
 | 초반 운영 살펴보기 | [Atlas 관찰 기준](ATLAS.md) · [경기별 측정값](atlas-observations.csv) · [오프닝 코드](../wicked_zerg_challenger/strategy/atlas_opening.py) |
 | 대회용 ZIP 만들기 | [패키지 구성과 검증](#대회용-패키지) · [포함 파일 목록](../arena_sources.txt) |

@@ -75,6 +75,7 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 [자동 테스트](data/reports/readiness.json)와 [최근 테란전 두 경기](data/reports/medium-terran.json)는 각각 표에 표시한 버전의 기록입니다.
 [첫 테란전](docs/reports/2026-12-29-terran.md)에서 늦어졌던 첫 확장은 [정찰 오판을 수정](docs/reports/2026-12-29-scout.md)한 뒤 40.09초 빨라졌습니다.
 [일꾼 대피 방법을 바꾼 뒤](docs/reports/2026-12-29-workers.md)에는 두 시드 모두 10분 시점에 일하는 일꾼이 늘었지만, 전적은 1승 1패에서 2패로 바뀌었습니다.
+[전차 대응과 진형·정찰 수정 후](docs/reports/2026-12-29-tanks.md)에는 두 경기 모두 궤멸충을 생산했지만 패했습니다. 시드 0에서 공성 전차에 일꾼 29기를 약 31초 만에 잃은 구간을 다음에 점검합니다.
 
 목표는 **보통 난이도 내장 AI 상대 승률 90% 이상**과 [AI Arena](https://aiarena.net) 출전입니다.
 버전별 두 경기로는 승률을 판단하기 어려워 [종족별로 30경기씩](ROADMAP.md#남은-일) 치를 계획입니다.
