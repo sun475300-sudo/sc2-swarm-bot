@@ -5,7 +5,7 @@
 | 할 일 | 문서와 파일 |
 | --- | --- |
 | 내장 AI와 대전하기 | [엔진과 맵 준비](#엔진과-맵-준비) · [한 경기 실행](#한-경기-실행) · [여러 경기 실행](#여러-경기-실행과-승률-판정) |
-| 결과 해석하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [자동 검증 결과](../data/reports/readiness.json) |
+| 결과 해석하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [일꾼 대피와 전차 피해](reports/2026-12-29-workers.md) · [자동 검증 결과](../data/reports/readiness.json) |
 | 초반 운영 살펴보기 | [Atlas 관찰 기준](ATLAS.md) · [경기별 측정값](atlas-observations.csv) · [오프닝 코드](../wicked_zerg_challenger/strategy/atlas_opening.py) |
 | 대회용 ZIP 만들기 | [패키지 구성과 검증](#대회용-패키지) · [포함 파일 목록](../arena_sources.txt) |
 | 개발 이어가기 | [로드맵](../ROADMAP.md) · [개발 인수인계](handover-claude-code.md) · [브랜치와 보관 기록](BRANCH_POLICY.md) |

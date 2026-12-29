@@ -11,9 +11,9 @@
 | Evidence | What it shows |
 | --- | --- |
 | [Automated checks](README.md#현재-상태) · [JSON](data/reports/readiness.json) | GitHub Actions checks the code and builds the competition package. Each result identifies the revision tested. |
-| [Terran comparison](docs/reports/2026-12-29-scout.md) · [Latest match JSON](data/reports/medium-terran.json) | Against Medium Terran on Abyssal Reef LE, the scouting fix brought the first expansion forward from 88.71 to 48.62 seconds. Both games ended in defeat. |
+| [Scouting](docs/reports/2026-12-29-scout.md) · [Worker defense](docs/reports/2026-12-29-workers.md) · [Latest match data](data/reports/medium-terran.json) | On Abyssal Reef LE against Medium Terran, the worker evacuation revision had more active workers at 10 minutes in both seeds. It lost both games. The previous revision won one of two. |
 
-The [roadmap](ROADMAP.md) targets a win rate of at least 90% against the built-in Medium AI and participation in [AI Arena](https://aiarena.net). One match per revision is too small a sample to assess that target.
+The [roadmap](ROADMAP.md) targets a win rate of at least 90% against the built-in Medium AI and participation in [AI Arena](https://aiarena.net). Two matches per revision are too small a sample to assess that target.
 
 ## Getting started
 
