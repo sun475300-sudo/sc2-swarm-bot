@@ -1,9 +1,11 @@
 """Benchmark failures must not be presented as successful game evidence."""
 
+import asyncio
 import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -104,9 +106,32 @@ def test_real_win_records_engine_settings_and_provenance(tmp_path, game_engine):
         "game_time_limit": 600,
         "save_replay_as": str(replay_dir / "game_0001.SC2Replay"),
     }
-    assert game_engine[0][1][0][1] == {"train_mode": False}
+    assert game_engine[0][1][0][1] == {
+        "train_mode": False,
+        "show_debug_overlay": False,
+    }
     assert report["by_race"]["Terran"]["wins"] == 1
     assert report["by_difficulty"]["Medium"]["wins"] == 1
+
+
+@pytest.mark.parametrize("show_overlay", [False, True])
+def test_mass_test_can_skip_overlay_before_surrender(show_overlay):
+    from bot_step_integration import BotStepIntegrator
+
+    draw = Mock()
+    bot = SimpleNamespace(
+        show_debug_overlay=show_overlay,
+        client=SimpleNamespace(debug_text_screen=draw),
+        time=1290,
+        minerals=25,
+        vespene=100,
+        supply_used=4,
+        supply_cap=16,
+    )
+    integrator = BotStepIntegrator.__new__(BotStepIntegrator)
+    integrator.bot = bot
+    asyncio.run(integrator.draw_debug_info())
+    assert draw.call_count == int(show_overlay)
 
 
 @pytest.mark.parametrize("outcome,field", [("Defeat", "losses"), ("Tie", "ties")])

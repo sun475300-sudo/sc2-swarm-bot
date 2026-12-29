@@ -2583,6 +2583,8 @@ class BotStepIntegrator:
 
     async def draw_debug_info(self):
         """화면 좌측 상단에 봇 상태 디버그 정보 표시"""
+        if not getattr(self.bot, "show_debug_overlay", True):
+            return
         try:
             b = self.bot
             client = getattr(b, "client", None)

@@ -54,10 +54,12 @@ class WickedZergBotProImpl(BotAI):
         opponent_race=None,
         game_count: int = 0,
         learning_rate: Optional[float] = None,
+        show_debug_overlay: bool = True,
     ):
         """Initialize WickedZergBotPro."""
         super().__init__()
         self.train_mode = train_mode
+        self.show_debug_overlay = show_debug_overlay
         self.atlas_opening = None
         self.instance_id = instance_id
         self.personality_type = (

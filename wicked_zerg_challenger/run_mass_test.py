@@ -268,7 +268,10 @@ def run_single_test(
         map_instance = maps.get(map_name)
         if map_instance is None:
             raise FileNotFoundError(f"Map {map_name!r} not found")
-        bot = Bot(Race.Zerg, WickedZergBotProImpl(train_mode=False))
+        # 항복 뒤 burnysc2가 이전 프레임의 디버그 표시를 지우려 하면 경기 결과가 유실된다.
+        bot = Bot(
+            Race.Zerg, WickedZergBotProImpl(train_mode=False, show_debug_overlay=False)
+        )
         if replay_path:
             Path(replay_path).parent.mkdir(parents=True, exist_ok=True)
         result = run_game(
