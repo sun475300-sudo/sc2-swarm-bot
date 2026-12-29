@@ -92,19 +92,13 @@ class BuildingDestroyer:
                 self.logger.error(f"Building destroyer error: {e}")
 
     def _update_known_buildings(self):
-        """알려진 적 건물 업데이트"""
-        # 현재 보이는 건물 추가/업데이트
-        for structure in self.bot.enemy_structures:
-            self.known_enemy_buildings[structure.tag] = structure.position
-
-        # 파괴된 건물 제거
-        visible_tags = {s.tag for s in self.bot.enemy_structures}
-        destroyed_tags = set(self.known_enemy_buildings.keys()) - visible_tags
-
-        for tag in destroyed_tags:
-            # 실제로 파괴되었는지 확인 (시야 밖일 수도 있음)
-            # 일단 보존 (정찰로 재확인 필요)
-            pass
+        """시야 밖 스냅샷에 새 태그가 붙어도 마지막으로 본 건물만 기억한다."""
+        visible = {s.tag: s.position for s in self.bot.enemy_structures if s.is_visible}
+        self.known_enemy_buildings.update(visible)
+        dead = self.bot.state.dead_units
+        for tag in self.known_enemy_buildings.keys() - visible.keys():
+            if tag in dead or self.bot.is_visible(self.known_enemy_buildings[tag]):
+                del self.known_enemy_buildings[tag]
 
     async def _distribute_attack_forces(self):
         """전투 관리자가 승리 푸시를 선언한 뒤 남은 병력만 배정한다."""
@@ -237,7 +231,7 @@ class BuildingDestroyer:
 
     def _log_status(self):
         """상태 로그"""
-        total_buildings = len(self.bot.enemy_structures)
+        total_buildings = sum(1 for s in self.bot.enemy_structures if s.is_visible)
         known_buildings = len(self.known_enemy_buildings)
 
         if total_buildings > 0:

@@ -27,7 +27,12 @@ def ling(tag):
 
 def structure(tag, kind, pos):
     return SimpleNamespace(
-        tag=tag, type_id=kind, position=Point2(pos), health=1000, health_max=1000
+        tag=tag,
+        type_id=kind,
+        position=Point2(pos),
+        health=1000,
+        health_max=1000,
+        is_visible=True,
     )
 
 
@@ -36,6 +41,8 @@ def bot():
     bot = SimpleNamespace(
         time=600,
         iteration=1,
+        state=SimpleNamespace(dead_units=set()),
+        is_visible=Mock(return_value=False),
         units=Units([ling(tag) for tag in range(10)], None),
         enemy_structures=Units(
             [
@@ -99,3 +106,45 @@ async def test_cleanup_still_prioritizes_the_townhall_and_splits_idle_units(bot)
 
     targets = [call.args[0][1] for call in bot.do.call_args_list]
     assert targets == [Point2((44, 119))] * 7 + [Point2((47, 119))] * 3
+
+
+def test_fog_snapshots_cannot_multiply_observed_buildings(bot):
+    manager = BuildingDestroyer(bot)
+    manager._update_known_buildings()
+    barracks, command = bot.enemy_structures
+    for tag in range(201, 301):
+        snapshot = structure(tag, barracks.type_id, barracks.position)
+        snapshot.is_visible = False
+        bot.enemy_structures = Units([snapshot, command], None)
+        manager._update_known_buildings()
+
+    assert manager.known_enemy_buildings == {101: barracks.position, 102: command.position}
+    manager.logger = Mock()
+    manager._log_status()
+    assert "1 visible, 2 total known" in manager.logger.info.call_args.args[0]
+
+
+def test_hidden_buildings_last_until_destruction_or_revisiting_site(bot):
+    manager = BuildingDestroyer(bot)
+    manager._update_known_buildings()
+    barracks, command = bot.enemy_structures
+    bot.enemy_structures = Units([], None)
+    bot.state.dead_units.add(command.tag)
+    manager._update_known_buildings()
+    assert manager.known_enemy_buildings == {101: barracks.position}
+
+    bot.state.dead_units.clear()
+    bot.is_visible.side_effect = lambda position: position == barracks.position
+    manager._update_known_buildings()
+    assert not manager.known_enemy_buildings
+
+
+def test_landed_building_updates_location_and_replaces_old_site_info(bot):
+    manager = BuildingDestroyer(bot)
+    manager._update_known_buildings()
+    barracks, command = bot.enemy_structures
+    barracks.position = command.position
+    bot.enemy_structures = Units([barracks], None)
+    bot.is_visible.return_value = True
+    manager._update_known_buildings()
+    assert manager.known_enemy_buildings == {101: command.position}
