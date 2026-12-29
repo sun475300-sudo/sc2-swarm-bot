@@ -20,8 +20,10 @@ from sc2.units import Units
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from blackboard import Blackboard
+from early_scout_system import EarlyScoutSystem
 from production_controller import ProductionController
 from strategy.atlas_opening import AtlasOpening, MATCHUPS, target_at
+from strategy_manager import StrategyManager, StrategyMode
 
 
 def piece(kind, tag, ready=True):
@@ -124,6 +126,59 @@ def test_blocked_expansion_yields_to_standard_production(bot):
     bot.build.assert_not_awaited()
     step(bot, 91)
     assert not bot.atlas_opening.active
+
+
+async def test_first_empty_scout_report_does_not_abort_atlas(bot):
+    bot.iteration = 3
+    bot.state.game_loop = 12
+    bot.supply_used, bot.supply_left = 13, 1
+    manager = StrategyManager(bot, bot.blackboard)
+    await EarlyScoutSystem(bot).execute(bot.iteration)
+    assert bot.blackboard.get("early_scout_last_report_time") == bot.time
+    manager.update()
+    await bot.production_controller.execute(bot.iteration)
+
+    assert not bot.blackboard.threat.is_rushing
+    assert not manager.early_scout_pressure_active
+    assert not manager.early_scout_greed_suppressed
+    assert not manager.emergency_spine_requested
+    assert bot.atlas_opening.active
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+
+
+@pytest.mark.parametrize(
+    "structure, rush", [(Unit.REFINERY, False), (Unit.SPAWNINGPOOL, True)]
+)
+async def test_early_gas_warns_but_early_pool_stops_atlas(bot, structure, rush):
+    bot.iteration = 380
+    bot.state.game_loop = round(68 * 22.4)
+    bot.game_info.start_locations = []
+    bot.enemy_structures.append(piece(structure, 900))
+    manager = StrategyManager(bot, bot.blackboard)
+    await EarlyScoutSystem(bot).execute(bot.iteration)
+    manager.update()
+
+    assert manager.current_mode == StrategyMode.DEFENSIVE
+    assert manager.early_scout_pressure_active
+    assert bot.blackboard.threat.is_rushing is rush
+    assert bot.atlas_opening.should_exit() is rush
+    if structure == Unit.REFINERY:
+        assert manager.emergency_spore_requested
+
+
+async def test_empty_scout_report_does_not_mask_an_attack_at_home(bot):
+    bot.iteration = 120
+    bot.state.game_loop = 480
+    bot.intel = SimpleNamespace(
+        is_under_attack=lambda: True, has_tech_alert=lambda _: False
+    )
+    manager = StrategyManager(bot, bot.blackboard)
+    await EarlyScoutSystem(bot).execute(bot.iteration)
+    manager.update()
+
+    assert manager.emergency_active
+    assert bot.blackboard.threat.is_rushing
+    assert bot.atlas_opening.should_exit()
 
 
 def test_rush_disables_opening_and_trains_emergency_queen_without_larva(bot):

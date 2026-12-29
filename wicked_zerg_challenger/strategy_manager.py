@@ -538,7 +538,7 @@ class StrategyManager:
             self.blackboard.set("enemy_race", self.detected_enemy_race.name)
             self.blackboard.set(
                 "is_rush_detected",
-                self.emergency_active or self.early_scout_pressure_active,
+                self.emergency_active or self.early_scout_cheese_active,
             )
 
     def _cache_enemy_composition(self) -> Dict[str, int]:
@@ -595,7 +595,9 @@ class StrategyManager:
         # every update instead of latching the previous pressure flag forever.
         cheese_active = fresh and early_window and cheese_suspected
         fast_gas = fresh and early_window and gas_time is not None and gas_time < 90.0
-        greed_suppressed = fresh and early_window and not natural_confirmed
+        # 빈 정찰 보고도 주기적으로 도착한다. 미확인 앞마당만으로는 방어에 들어가지 않는다.
+        pressure_active = cheese_active or fast_gas
+        greed_suppressed = pressure_active and not natural_confirmed
 
         state.update(
             {
@@ -606,7 +608,7 @@ class StrategyManager:
                 "cheese_active": cheese_active,
                 "fast_gas": fast_gas,
                 "greed_suppressed": greed_suppressed,
-                "pressure_active": cheese_active or greed_suppressed or fast_gas,
+                "pressure_active": pressure_active,
                 "drone_floor": 16 if cheese_active else 20,
             }
         )
