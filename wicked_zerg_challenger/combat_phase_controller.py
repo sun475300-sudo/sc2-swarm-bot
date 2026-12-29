@@ -79,6 +79,7 @@ class CombatPhaseController:
 
         # 전투 그룹 관리
         self.combat_groups: Dict[str, CombatGroup] = {}  # group_id -> CombatGroup
+        self._next_group_id = 0
 
         # 전투 설정
         self.min_army_for_attack = 8  # 최소 공격 병력
@@ -118,36 +119,22 @@ class CombatPhaseController:
 
     def _update_combat_groups(self, game_time: float) -> None:
         """전투 그룹 상태 업데이트"""
-        # 기존 그룹의 유닛들이 존재하는지 확인
+        alive = {unit.tag for unit in getattr(self.bot, "units", ())}
+        assigned = set()
         for group_id, group in list(self.combat_groups.items()):
-            # 유닛이 모두 죽었거나 사라진 그룹 제거
-            alive_units = [tag for tag in group.units if self._is_unit_alive(tag)]
-
-            if not alive_units:
+            group.units.intersection_update(alive)
+            if not group.units:
                 self.logger.info(f"[PHASE] Group {group_id} disbanded (no units)")
                 del self.combat_groups[group_id]
                 continue
+            assigned.update(group.units)
 
-            # 그룹 유닛 목록 업데이트
-            group.units = set(alive_units)
-
-        # 미할당 전투 유닛들을 자동으로 그룹에 추가
         if not hasattr(self.bot, "units"):
             return
 
-        combat_units = self._get_combat_units()
-        unassigned_units = []
-
-        for unit in combat_units:
-            assigned = False
-            for group in self.combat_groups.values():
-                if unit.tag in group.units:
-                    assigned = True
-                    break
-            if not assigned:
-                unassigned_units.append(unit)
-
-        # 미할당 유닛이 충분하면 새 그룹 생성
+        unassigned_units = [
+            unit for unit in self._get_combat_units() if unit.tag not in assigned
+        ]
         if len(unassigned_units) >= 5:
             self._create_new_group(unassigned_units, game_time)
 
@@ -475,7 +462,8 @@ class CombatPhaseController:
 
     def _create_new_group(self, units: List[Unit], game_time: float) -> str:
         """새 전투 그룹 생성"""
-        group_id = f"group_{len(self.combat_groups)}"
+        group_id = f"group_{self._next_group_id}"
+        self._next_group_id += 1
 
         group = CombatGroup(
             units=set(u.tag for u in units),
@@ -602,12 +590,6 @@ class CombatPhaseController:
         max_hp = sum(u.health_max + u.shield_max for u in units)
 
         return total_hp / max_hp if max_hp > 0 else 0.0
-
-    def _is_unit_alive(self, unit_tag: int) -> bool:
-        """유닛이 살아있는지 확인"""
-        if not hasattr(self.bot, "units"):
-            return False
-        return any(u.tag == unit_tag for u in self.bot.units)
 
     def _collect_learning_data(self, game_time: float) -> None:
         """학습 데이터 수집"""

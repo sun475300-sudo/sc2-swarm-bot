@@ -29,7 +29,12 @@ sys.path.insert(
 )
 
 try:
-    from combat_phase_controller import CombatGroup, CombatPhase, CombatPhaseController
+    from combat_phase_controller import (
+        CombatGroup,
+        CombatPhase,
+        CombatPhaseController,
+        UnitTypeId,
+    )
 except ImportError:
     pytest.skip(
         "combat_phase_controller not importable (SC2 env required)",
@@ -185,6 +190,79 @@ def _make_group(
         enemies_killed=0,
         damage_taken=0.0,
     )
+
+
+def update_squads(controller, tags, now):
+    units = []
+    for tag in tags:
+        unit = FakeUnit(tag, FakePoint2(5, 5))
+        unit.type_id = UnitTypeId.ZERGLING
+        units.append(unit)
+    controller.bot.units = FakeUnits(units)
+    controller._update_combat_groups(now)
+
+
+def test_reinforcements_preserve_living_squad_and_its_target(controller):
+    update_squads(controller, range(5), 1)
+    update_squads(controller, range(10), 2)
+    group_id, survivors = next(
+        (key, group)
+        for key, group in controller.combat_groups.items()
+        if 5 in group.units
+    )
+    target = FakePoint2(9, 9)
+    controller.set_group_target(group_id, target)
+    survivors.phase = CombatPhase.RETREAT
+
+    update_squads(controller, range(5, 15), 3)
+    assert controller.combat_groups[group_id] is survivors
+    assert survivors.target_position is target
+    assert survivors.phase == CombatPhase.RETREAT
+    assert survivors.units == set(range(5, 10))
+    assert len(controller.combat_groups) == 2
+
+
+def test_dead_group_targets_do_not_follow_new_units(controller):
+    update_squads(controller, range(5), 1)
+    old_id = next(iter(controller.combat_groups))
+    update_squads(controller, range(10, 15), 2)
+    controller.set_group_target(old_id, FakePoint2(9, 9))
+    assert old_id not in controller.combat_groups
+    (group,) = controller.combat_groups.values()
+    assert group.units == set(range(10, 15))
+    assert group.target_position is None
+
+
+def test_stable_army_is_not_reassigned_after_partial_losses(controller):
+    for i in (1, 2, 3):
+        update_squads(controller, range(i * 5), i)
+    live = [0, 1, 2, *range(10, 20)]
+    update_squads(controller, live, 4)
+    initial = controller.combat_groups.copy()
+    for now in range(5, 12):
+        update_squads(controller, live, now)
+        assert initial.keys() == controller.combat_groups.keys()
+        for key, group in initial.items():
+            assert controller.combat_groups[key] is group
+        assert sorted(
+            tag for group in controller.combat_groups.values() for tag in group.units
+        ) == live
+
+
+def test_survival_check_scans_current_units_once_per_frame(controller):
+    class ObservedUnits(FakeUnits):
+        scans = 0
+
+        def __iter__(self):
+            self.scans += 1
+            return super().__iter__()
+
+    update_squads(controller, range(60), 1)
+    current = ObservedUnits(controller.bot.units)
+    controller.bot.units = current
+    controller._update_combat_groups(2)
+    assert current.scans == 1
+    assert len(controller.combat_groups) == 1
 
 
 def last_transition(ctrl):
