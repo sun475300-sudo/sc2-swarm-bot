@@ -54,7 +54,8 @@ class ProductionController:
         self.units_produced: Dict[Any, int] = {}
         self.production_failures: int = 0
         self.max_produced_per_frame = 0  # 프레임당 최대 생산 기록
-        self._last_third_reserve_log_time = -999.0
+        self._used_producers = set()
+        self._overlords_ordered = 0
 
     def request_unit(
         self,
@@ -75,14 +76,16 @@ class ProductionController:
         Returns:
             True if request was registered
         """
+        if count <= 0 or priority not in range(4):
+            return False
         if self.blackboard and hasattr(self.blackboard, "request_production"):
-            self.blackboard.request_production(
+            accepted = self.blackboard.request_production(
                 unit_type=unit_type,
                 count=count,
                 requester=requester,
                 priority=priority,
             )
-            return True
+            return accepted is not False
         return False
 
     async def execute(self, iteration: int) -> None:
@@ -90,14 +93,33 @@ class ProductionController:
         if not self.bot or not self.blackboard:
             return
 
+        self._used_producers.clear()
+        self._overlords_ordered = 0
+
         # 1. Authority 모드 자동 조정
         self.blackboard.auto_adjust_authority()
+
+        opening = getattr(self.bot, "atlas_opening", None)
+        if opening and opening.active is True:
+            try:
+                if self.blackboard.production_queue[0] and not opening.should_exit():
+                    await self._process_production_queue(urgent_only=True)
+                    if self._used_producers:
+                        return
+                await opening.execute(self)
+            except Exception:
+                opening.active = False
+                self.logger.exception(
+                    "Atlas opening stopped, resuming standard production"
+                )
+            if opening.active:
+                return
 
         # 2. 생산 요청 처리
         await self._process_production_queue()
 
         # 3. Overlord 자동 생산 (보급 차단 방지)
-        await self._auto_produce_overlords()
+        await self.produce_overlords()
 
         # 4. * Phase 13: 비율 기반 군대 자동 생산 *
         if iteration % 4 == 0:  # 4프레임마다
@@ -107,167 +129,123 @@ class ProductionController:
         if iteration % 8 == 0:
             await self._consume_mineral_bank()
 
-    async def _process_production_queue(self) -> None:
-        """
-        Blackboard 생산 요청 큐 처리
-
-        우선순위 순서로 생산 요청을 처리하고,
-        애벌레/자원이 부족하면 다음 프레임으로 연기
-        """
-        if not self.blackboard:
-            return
-
-        # 애벌레 확인
-        larvae = self.bot.larva
-        if not larvae:
-            return
-
-        # 생산 요청 처리 (우선순위 순)
-        processed_count = 0
-
-        # * SMART REMAX: Dynamic production limit *
-        # Zerg's key strength is producing massive units instantly when resources allow
+    def _production_limit(self) -> Optional[int]:
         from game_config import GameConfig
 
         if GameConfig.PRODUCTION_UNLIMITED_REMAX:
-            # 무제한 모드: 애벌레 수만큼 생산 가능
-            max_per_frame = len(larvae) if larvae else 100
+            return None
+        if self.bot.minerals > 1500 or self.bot.vespene > 1000:
+            return GameConfig.PRODUCTION_MAX_PER_FRAME_EMERGENCY
+        return GameConfig.PRODUCTION_MAX_PER_FRAME_DEFAULT
+
+    def _available_producers(self, unit_type):
+        if unit_type == UnitTypeId.QUEEN:
+            producers = self.bot.townhalls.ready.idle
+        elif unit_type == UnitTypeId.OVERSEER:
+            producers = self.bot.units(UnitTypeId.OVERLORD).ready.idle
         else:
-            # 동적 제한: 자원 상황에 따라 조정
-            minerals = getattr(self.bot, "minerals", 0)
-            vespene = getattr(self.bot, "vespene", 0)
+            producers = self.bot.larva
+        issued = getattr(self.bot, "unit_tags_received_action", ())
+        return [
+            unit
+            for unit in producers
+            if unit.tag not in self._used_producers and unit.tag not in issued
+        ]
 
-            # 자원이 넘칠 때는 긴급 생산
-            if minerals > 1500 or vespene > 1000:
-                max_per_frame = GameConfig.PRODUCTION_MAX_PER_FRAME_EMERGENCY
-            else:
-                max_per_frame = GameConfig.PRODUCTION_MAX_PER_FRAME_DEFAULT
+    def _tech_ready(self, unit_type) -> bool:
+        check = getattr(self.bot, "tech_requirement_progress", None)
+        progress = check(unit_type) if check else 1
+        return not isinstance(progress, (int, float)) or progress >= 1
 
+    def train_available(self, unit_type) -> bool:
+        if not self._tech_ready(unit_type):
+            return False
+        return bool(self._train(self._available_producers(unit_type), unit_type, 1))
+
+    async def _process_production_queue(self, urgent_only=False) -> None:
+        if not self.blackboard:
+            return
+
+        limit = self._production_limit()
+        processed = 0
         waiting = []
-        while processed_count < max_per_frame:
-            # 다음 요청 가져오기
-            request = self.blackboard.get_next_production()
+        # 같은 프레임에 보류한 요청을 다시 꺼내지 않는다.
+        while limit is None or processed < limit:
+            if urgent_only and not self.blackboard.production_queue[0]:
+                break
+            request = self.blackboard.get_next_production(include_priority=True)
             if not request:
-                break  # 요청 큐 비었음
-
-            unit_type, count, requester = request
-
-            # 생산 시도
+                break
+            unit_type, count, requester, *priority = request
+            if not priority:
+                priority = [self.blackboard.get_authority_priority(requester)]
             if (
-                self._should_reserve_third_base_minerals()
+                not urgent_only
+                and self._should_reserve_third_base_minerals()
                 and not self._can_spend_during_third_base_reserve(unit_type, requester)
             ):
-                priority = self.blackboard.get_authority_priority(requester)
-                self.blackboard.request_production(
-                    unit_type, count, requester, priority
-                )
-                game_time = getattr(self.bot, "time", 0.0)
-                if game_time - self._last_third_reserve_log_time >= 10.0:
-                    self.logger.info(
-                        f"[EXPANSION_RESERVE][{int(game_time)}s] Holding {unit_type} from {requester} until next Hatchery starts"
-                    )
-                    self._last_third_reserve_log_time = game_time
-                break
-
-            # 쉬는 해처리가 없는 퀸은 미뤄 두고 애벌레로 만드는 유닛을 계속 생산한다
-            if unit_type == UnitTypeId.QUEEN and not self.bot.townhalls.ready.idle:
-                waiting.append(request)
+                waiting.append((unit_type, count, requester, *priority))
                 continue
 
-            produced = await self._produce_unit(unit_type, count, requester)
+            producers = self._available_producers(unit_type)
+            if not producers or not self._tech_ready(unit_type):
+                waiting.append((unit_type, count, requester, *priority))
+                continue
 
-            if produced > 0:
-                processed_count += produced
+            if unit_type == UnitTypeId.OVERLORD:
+                if self.bot.supply_cap >= 200:
+                    continue
+                count = max(0, count - self._overlords_ordered)
+                if not count:
+                    continue
 
-                # 통계 업데이트
-                if unit_type not in self.units_produced:
-                    self.units_produced[unit_type] = 0
-                self.units_produced[unit_type] += produced
-            else:
-                # 생산 실패 (자원 부족 등)
-                # 요청을 다시 큐에 넣음
-                priority = self.blackboard.get_authority_priority(requester)
-                self.blackboard.request_production(
-                    unit_type, count, requester, priority
-                )
-                break  # 자원 부족 시 더 이상 처리 안 함
+            batch = count if limit is None else min(count, limit - processed)
+            produced = self._train(producers, unit_type, batch)
+            processed += produced
+            if produced < count:
+                waiting.append((unit_type, count - produced, requester, *priority))
+                # 생산 가능한 고우선 요청의 자원을 보전한다.
+                if produced < min(batch, len(producers)):
+                    break
 
         for request in waiting:
             self.blackboard.request_production(*request)
+        self.max_produced_per_frame = max(self.max_produced_per_frame, processed)
 
-        # * 대량 생산 로깅 (Smart Remax 추적) *
-        if processed_count > self.max_produced_per_frame:
-            self.max_produced_per_frame = processed_count
-
-        # 20개 이상 생산 시 로그 (Instant Remax 발생)
-        if processed_count >= 20:
-            game_time = getattr(self.bot, "time", 0)
-            self.logger.info(
-                f"[REMAX][{int(game_time)}s] * Instant Remax: {processed_count} units produced "
-                f"(max_limit: {max_per_frame}, larvae: {len(larvae) if larvae else 0}) *"
-            )
-
-    async def _produce_unit(self, unit_type: Any, count: int, requester: str) -> int:
-        """
-        유닛 생산 실행
-
-        Args:
-            unit_type: 생산할 유닛 타입
-            count: 생산 개수
-            requester: 요청자 이름
-
-        Returns:
-            실제 생산된 개수
-        """
-        if not self.bot.can_afford(unit_type):
-            return 0
-
-        larvae = self.bot.larva
-        if not larvae:
-            return 0
-
+    def _train(self, producers, unit_type, count: int) -> int:
         produced = 0
-
-        # 건물에서 생산하는 유닛 (Queen)
-        if unit_type == UnitTypeId.QUEEN:
-            # Hatchery/Lair/Hive에서 생산
-            townhalls = self.bot.townhalls.ready.idle
-            for townhall in townhalls:
-                if produced >= count:
-                    break
-
-                if self.bot.can_afford(UnitTypeId.QUEEN):
-                    self.bot.do(townhall.train(UnitTypeId.QUEEN))
-                    produced += 1
-                    self.logger.info(f"Queen requested by {requester}")
-
-            return produced
-
-        # 애벌레에서 생산하는 유닛
-        for larva in larvae:
-            if produced >= count:
+        for producer in producers:
+            if produced >= count or not self.bot.can_afford(unit_type):
                 break
-
-            if not self.bot.can_afford(unit_type):
-                break
-
             try:
-                self.bot.do(larva.train(unit_type))
-                produced += 1
-
-                # 로그 (초반만)
-                if self.bot.time < 300:
-                    self.logger.info(f"{unit_type.name} requested by {requester}")
-
-            except Exception as e:
+                action = producer.train(unit_type)
+                # burnysc2는 기본 모드에서 train 호출과 동시에 명령을 등록한다.
+                accepted = action if isinstance(action, bool) else self.bot.do(action)
+                if accepted is False:
+                    self.production_failures += 1
+                    continue
+            except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
                 self.production_failures += 1
-                break
-
+                self.logger.warning(f"Production failed for {unit_type}: {exc}")
+                continue
+            self._used_producers.add(producer.tag)
+            produced += 1
+        if produced:
+            self.units_produced[unit_type] = (
+                self.units_produced.get(unit_type, 0) + produced
+            )
+            if unit_type == UnitTypeId.OVERLORD:
+                self._overlords_ordered += produced
         return produced
 
     def _should_reserve_third_base_minerals(self) -> bool:
         """Hold non-essential production while saving the third Hatchery."""
         if UnitTypeId is None:
+            return False
+        if (
+            self.blackboard
+            and self.blackboard.authority_mode == AuthorityMode.EMERGENCY
+        ):
             return False
 
         try:
@@ -402,7 +380,7 @@ class ProductionController:
 
         return False
 
-    async def _auto_produce_overlords(self) -> None:
+    async def produce_overlords(self) -> None:
         """
         Overlord 자동 생산 (보급 차단 방지)
 
@@ -417,7 +395,6 @@ class ProductionController:
             return
 
         # * Phase 23: 서플라이 블록 완전 제거 - 선행 생산 *
-        game_time = getattr(self.bot, "time", 0)
         supply_used = supply_cap - supply_left
 
         # 동적 버퍼: 서플라이 사용량에 비례
@@ -438,25 +415,12 @@ class ProductionController:
         # 이미 생산 중인 오버로드 수 대비 필요량 계산
         pending_overlords = self.bot.already_pending(UnitTypeId.OVERLORD)
         needed = max(1, (buffer - supply_left) // 8 + 1)  # 8 서플당 오버로드 1기
-        if pending_overlords >= needed:
+        if pending_overlords + self._overlords_ordered >= needed:
             return
 
-        # 자원 확인
-        if not self.bot.can_afford(UnitTypeId.OVERLORD):
-            return
-
-        # 애벌레 확인
-        larvae = self.bot.larva
-        if not larvae:
-            return
-
-        # Overlord 생산
-        try:
-            self.bot.do(larvae.first.train(UnitTypeId.OVERLORD))
-            self.logger.info(f"Auto Overlord (supply: {supply_left}/{supply_cap})")
-
-        except Exception as e:
-            self.production_failures += 1
+        self._train(
+            self._available_producers(UnitTypeId.OVERLORD), UnitTypeId.OVERLORD, 1
+        )
 
     # ========== * Phase 13: 비율 기반 군대 자동 생산 * ==========
 
@@ -582,14 +546,8 @@ class ProductionController:
                 best_unit = name
                 best_uid = uid
 
-        # 가장 부족한 유닛 생산
-        if best_uid and max_deficit > -0.05:
-            if self.bot.can_afford(best_uid) and self.bot.supply_left >= 2:
-                try:
-                    larva = larvae.first
-                    self.bot.do(larva.train(best_uid))
-                except Exception:
-                    pass
+        if best_uid and max_deficit > -0.05 and self._tech_ready(best_uid):
+            self._train(self._available_producers(best_uid), best_uid, 1)
 
     async def _consume_mineral_bank(self):
         """
@@ -608,43 +566,20 @@ class ProductionController:
         if self._should_reserve_third_base_minerals():
             return
 
-        larvae = self.bot.larva
-        if not larvae or not larvae.exists:
-            return
-
-        # 미네랄 1500+ : 저글링 대량 스팸
         if minerals >= 1500 and self.bot.supply_left >= 2:
-            # 풀이 있어야 저글링 생산 가능
-            pools = self.bot.structures(UnitTypeId.SPAWNINGPOOL).ready
-            if not pools.exists:
-                return
-
-            spam_count = min(larvae.amount, 5)  # 한 번에 최대 5라바 사용
-            for i in range(spam_count):
-                if (
-                    self.bot.can_afford(UnitTypeId.ZERGLING)
-                    and self.bot.supply_left >= 1
-                ):
-                    try:
-                        larva = larvae[i] if i < larvae.amount else None
-                        if larva:
-                            self.bot.do(larva.train(UnitTypeId.ZERGLING))
-                    except Exception:
-                        break
-
-        # 미네랄 800+ & 가스 200+ : 고비용 유닛 (울트라리스크 우선)
-        elif minerals >= 800 and getattr(self.bot, "vespene", 0) >= 200:
-            cavern = self.bot.structures(UnitTypeId.ULTRALISKCAVERN).ready
-            if (
-                cavern.exists
-                and self.bot.can_afford(UnitTypeId.ULTRALISK)
-                and self.bot.supply_left >= 6
-            ):
-                try:
-                    larva = larvae.first
-                    self.bot.do(larva.train(UnitTypeId.ULTRALISK))
-                except Exception:
-                    pass
+            if self.bot.structures(UnitTypeId.SPAWNINGPOOL).ready.exists:
+                self._train(
+                    self._available_producers(UnitTypeId.ZERGLING),
+                    UnitTypeId.ZERGLING,
+                    5,
+                )
+        elif self.bot.vespene >= 200 and self.bot.supply_left >= 6:
+            if self.bot.structures(UnitTypeId.ULTRALISKCAVERN).ready.exists:
+                self._train(
+                    self._available_producers(UnitTypeId.ULTRALISK),
+                    UnitTypeId.ULTRALISK,
+                    1,
+                )
 
     # ========== 상태 조회 ==========
 

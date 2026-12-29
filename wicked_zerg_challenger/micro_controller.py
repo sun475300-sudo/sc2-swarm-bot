@@ -301,12 +301,15 @@ class BoidsController:
         if not UnitTypeId or not hasattr(self.bot, "units"):
             return []
         units = self.bot.units
+        retreating = getattr(
+            getattr(self.bot, "combat", None), "retreating_tags", set()
+        )
         is_reserved = getattr(
             getattr(self.bot, "unit_authority", None), "is_reserved", None
         )
 
         def is_available(unit) -> bool:
-            if unit.type_id not in self.combat_unit_types:
+            if unit.type_id not in self.combat_unit_types or unit.tag in retreating:
                 return False
             # 정찰 등으로 예약된 유닛은 전투 마이크로가 움직이지 않는다
             return is_reserved is None or is_reserved(unit.tag) is not True

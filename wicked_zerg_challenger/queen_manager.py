@@ -123,7 +123,9 @@ class QueenManager:
             return
 
         try:
-            await self._train_queens(iteration)
+            opening = getattr(self.bot, "atlas_opening", None)
+            if not opening or opening.active is not True:
+                await self._train_queens(iteration)
 
             queens = (
                 self.bot.units(UnitTypeId.QUEEN).ready

@@ -11,6 +11,8 @@ import os
 from datetime import datetime
 from typing import Any, Dict
 
+from utils.game_result import normalize_result
+
 logger = logging.getLogger("GameDataLogger")
 
 try:
@@ -61,6 +63,9 @@ class GameDataLogger:
 
         # 건설 추적
         self._tracked_structures = set()
+        self._tracked_expansions = {
+            base.tag for base in getattr(bot, "townhalls", ()) if base.is_ready
+        }
         self._tracked_units = set()
         self._tracked_upgrades = set()
 
@@ -90,7 +95,7 @@ class GameDataLogger:
                 else "Unknown"
             ),
             "bot_race": "Zerg",
-            "game_version": "5.0.12",  # SC2 버전
+            "game_version": getattr(self.bot, "base_build", None),
         }
 
     async def on_step(self, iteration: int):
@@ -118,6 +123,7 @@ class GameDataLogger:
         # 자원 스냅샷 (60초마다)
         if game_time - self.last_snapshot_time >= self.snapshot_interval:
             self._take_resource_snapshot(game_time)
+            self._track_map_control(game_time)
             self.last_snapshot_time = game_time
 
         # * 추가 학습 항목 추적 *
@@ -134,10 +140,6 @@ class GameDataLogger:
         if game_time - self._last_composition_time >= self._composition_interval:
             self._track_unit_composition(game_time)
             self._last_composition_time = game_time
-
-        # 맵 장악도 (60초마다)
-        if game_time - self.last_snapshot_time >= self.snapshot_interval:
-            self._track_map_control(game_time)
 
     async def _track_build_order(self, game_time: float):
         """빌드 오더 추적 (처음 5분)"""
@@ -165,14 +167,10 @@ class GameDataLogger:
 
     async def _track_expansions(self, game_time: float):
         """확장 기지 추적"""
-        current_bases = (
-            self.bot.townhalls.amount if hasattr(self.bot, "townhalls") else 0
-        )
-
         # 새로운 확장 발견
         for townhall in self.bot.townhalls:
-            if townhall.tag not in self._tracked_structures:
-                expansion_number = len([e for e in self.game_data["expansions"]]) + 1
+            if townhall.tag not in self._tracked_expansions:
+                expansion_number = len(self.game_data["expansions"]) + 1
 
                 self.game_data["expansions"].append(
                     {
@@ -188,7 +186,7 @@ class GameDataLogger:
                     }
                 )
 
-                self._tracked_structures.add(townhall.tag)
+                self._tracked_expansions.add(townhall.tag)
 
     async def _track_unit_production(self, game_time: float):
         """유닛 생산 추적"""
@@ -316,11 +314,14 @@ class GameDataLogger:
     def finalize_game(self, result: str):
         """게임 종료 시 최종 결과 기록"""
         end_time = datetime.now()
-        game_duration = (end_time - self.start_time).total_seconds()
+        wall_time = (end_time - self.start_time).total_seconds()
 
         self.game_data["game_result"] = {
-            "result": result,  # "Victory" or "Defeat"
-            "duration": round(game_duration, 1),
+            "result": normalize_result(result),
+            "duration": round(self.bot.time, 1),
+            "wall_time_seconds": round(wall_time, 1),
+            "final_workers": getattr(getattr(self.bot, "workers", None), "amount", 0),
+            "final_army_supply": getattr(self.bot, "supply_army", 0),
             "final_supply": self.bot.supply_used,
             "final_minerals": self.bot.minerals,
             "final_vespene": self.bot.vespene,

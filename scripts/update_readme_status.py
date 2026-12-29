@@ -199,8 +199,16 @@ def render(status: dict) -> str:
         lines.append(
             f"| 실제 SC2 경기 | {label}: {games['wins']}승 {games['losses']}패 {games['ties']}무, 오류 {games['errors']}건 · 완료 {games['completed_games']}경기 · 승률 {games['win_rate']:.1f}% |"
         )
+        execution = "경기 오류" if games["errors"] else "경기 실행 완료"
+        if games["min_win_rate"] is None:
+            verdict = "승률 기준 미설정"
+        else:
+            passed = games["win_rate"] >= games["min_win_rate"]
+            verdict = (
+                f"승률 {games['min_win_rate']:g}% 기준 {'통과' if passed else '미달'}"
+            )
         lines.append(
-            f"| 경기 판정 | {'설정된 기준 통과' if games['gate_passed'] else '설정된 기준 미달 또는 경기 오류'} · 소스 `{games['source_commit'][:12]}` · {games['finished_at']} |"
+            f"| 경기 판정 | {execution} · {verdict} · 소스 `{games['source_commit'][:12]}` · {games['finished_at']} |"
         )
     lines.extend(
         [

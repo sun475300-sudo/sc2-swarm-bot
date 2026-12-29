@@ -378,6 +378,11 @@ class EconomyManager:
         if iteration < 50:
             await self._optimize_early_worker_split()
 
+        opening = getattr(self.bot, "atlas_opening", None)
+        if opening and opening.active is True:
+            await self._manage_mining(iteration)
+            return
+
         # Opening natural: 13 drone -> overlord -> 17 drone -> hatchery.
         # Run before generic expansion logic so the first expansion picks the
         # closest natural instead of a later greedy/gold-base target.
@@ -399,20 +404,7 @@ class EconomyManager:
         await self._train_overlord_if_needed()
         await self._train_drone_if_needed()
 
-        # * CRITICAL: 대기 일꾼 즉시 할당 (매 프레임 체크) *
-        await self._assign_idle_workers()
-
-        # Distribute workers to gas (every 11 frames = ~0.5 seconds) - IMPROVED: 더 자주 재분배
-        if iteration % GameFrequencies.EVERY_HALF_SECOND == 0:
-            await self._distribute_workers_to_gas()
-
-        # Redistribute mineral workers between bases (every 22 frames = ~1 second) - IMPROVED: 더 자주 재분배
-        if iteration % GameFrequencies.EVERY_SECOND == 0:
-            await self._redistribute_mineral_workers()
-
-        # * Distance Mining: 프로급 거리 기반 채굴 최적화 (15초마다) *
-        if iteration % GameFrequencies.EVERY_15_SECONDS == 0:
-            await self._optimize_mineral_assignments()
+        await self._manage_mining(iteration)
 
         # Check for macro hatchery needs periodically
         if iteration - self.last_macro_hatch_check >= self.macro_hatch_check_interval:
@@ -505,6 +497,22 @@ class EconomyManager:
                         self.logger.info(
                             f"[ECONOMY] Reducing gas workers (Gas: {gas}, Min: {minerals})"
                         )
+
+    async def _manage_mining(self, iteration: int) -> None:
+        # * CRITICAL: 대기 일꾼 즉시 할당 (매 프레임 체크) *
+        await self._assign_idle_workers()
+
+        # Distribute workers to gas (every 11 frames = ~0.5 seconds) - IMPROVED: 더 자주 재분배
+        if iteration % GameFrequencies.EVERY_HALF_SECOND == 0:
+            await self._distribute_workers_to_gas()
+
+        # Redistribute mineral workers between bases (every 22 frames = ~1 second) - IMPROVED: 더 자주 재분배
+        if iteration % GameFrequencies.EVERY_SECOND == 0:
+            await self._redistribute_mineral_workers()
+
+        # * Distance Mining: 프로급 거리 기반 채굴 최적화 (15초마다) *
+        if iteration % GameFrequencies.EVERY_15_SECONDS == 0:
+            await self._optimize_mineral_assignments()
 
     async def _optimize_early_worker_split(self) -> None:
         """

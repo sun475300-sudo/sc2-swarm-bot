@@ -11,7 +11,9 @@ os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from blackboard import GameStateBlackboard, ThreatLevel, UnitCounts
+from core.resource_manager import ResourceManager
 from defense_coordinator import DefenseCoordinator
+from local_training.production_resilience import ProductionResilience
 from sc2.bot_ai import BotAI
 from sc2.ids.unit_typeid import UnitTypeId
 from sc2.position import Point2
@@ -82,7 +84,7 @@ class TestDefenseCoordinatorExpansionGate(unittest.TestCase):
             return_value=SimpleNamespace(minerals=100, vespene=0)
         )
         self.bot.resource_manager = SimpleNamespace(
-            try_reserve=AsyncMock(return_value=True)
+            try_reserve=AsyncMock(return_value=True), release=AsyncMock()
         )
 
         pool = FakeUnits([FakeUnit(FakePoint(5, 5))])
@@ -445,6 +447,44 @@ class TestSharedThreatLevel(unittest.TestCase):
 
         self.bot.client._query_building_placement_fast.assert_awaited()
         self.worker.build.assert_not_called()
+
+    def test_defense_follows_the_outer_detection_ring_and_releases_on_clear(self):
+        zergling = FakeUnit(FakePoint(62, 0))
+        zergling.move = Mock()
+        self.bot.units = lambda kind: FakeUnits(
+            [zergling] if kind == UnitTypeId.ZERGLING else []
+        )
+        self.bot.enemy_units = self._enemies(UnitTypeId.ZEALOT, 98)
+        self._evaluate()
+        self.manager._update_blackboard_threat()
+        self.assertFalse(self.blackboard.attacked_bases)
+        asyncio.run(self.manager._position_defense_units())
+        self.assertEqual(zergling.move.call_args.args[0].x, 85)
+        self.assertEqual(self.blackboard.get("defense_unit_tags"), {zergling.tag})
+
+        self.bot.enemy_units = self._enemies(UnitTypeId.OVERLORD, 180, is_flying=True)
+        self._evaluate()
+        self.manager._update_blackboard_threat()
+        self.assertFalse(self.blackboard.should_defend())
+        self.assertIsNone(self.blackboard.threat.threat_position)
+        self.assertFalse(self.manager.defending_units)
+        self.assertFalse(self.blackboard.get("defense_unit_tags"))
+
+    def test_failed_spore_releases_minerals_and_build_cooldown(self):
+        self.bot.minerals = 75
+        self.bot.vespene = 0
+        self.bot.calculate_cost.return_value = SimpleNamespace(minerals=75, vespene=0)
+        self.bot.resource_manager = ResourceManager(self.bot)
+        self.bot.build_reservations = {}
+        del self.bot._build_reservation_wrapped
+        build = self.bot.build
+        build.side_effect = [False, RuntimeError("placement failed"), True]
+        ProductionResilience(self.bot)
+        for expected in (False, False, True):
+            asyncio.run(self.manager._proactive_air_defense())
+            self.assertEqual(self.manager.proactive_spore_requested, expected)
+            self.assertEqual(self.bot.resource_manager.get_reserved_resources(), (0, 0))
+        self.assertEqual(build.await_count, 3)
 
     def test_proactive_spore_is_retried_until_it_is_ordered(self):
         self.bot.build.return_value = False

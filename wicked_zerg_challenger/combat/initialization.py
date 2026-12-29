@@ -86,6 +86,9 @@ def initialize_combat_state(manager):
     manager.harass_returning_units = set()
     manager.harass_kill_count = 0
     manager._worker_harass_defender_tags = set()
+    manager._last_worker_check_second = -1
+    manager._last_army_check_second = -1
+    manager.retreating_tags = set()
 
     # === * MANDATORY BASE DEFENSE SYSTEM * ===
     manager._base_defense_active = False
@@ -172,6 +175,9 @@ def reset_combat_state(manager):
     manager.harass_returning_units = set()
     manager.harass_kill_count = 0
     manager._worker_harass_defender_tags = set()
+    manager._last_worker_check_second = -1
+    manager._last_army_check_second = -1
+    manager.retreating_tags = set()
 
 
 def initialize_managers(manager):

@@ -5,15 +5,21 @@ import asyncio
 import os
 import sys
 import unittest
+from unittest.mock import AsyncMock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from advanced_micro_controller_v3 import AdvancedMicroControllerV3, FocusFireCoordinator
 from combat_manager import CombatManager
 from sc2.ids.unit_typeid import UnitTypeId
 from sc2.position import Point2
 
 
 class FakeUnits(list):
+    @property
+    def center(self):
+        return Point2.center([unit.position for unit in self])
+
     @property
     def exists(self):
         return bool(self)
@@ -105,6 +111,61 @@ class FakeBot:
 
 
 class TestWorkerHarassmentDefense(unittest.TestCase):
+    def test_harassment_checks_follow_game_time(self):
+        for step in (1, 4):
+            bot = FakeBot()
+            combat = CombatManager(bot)
+            combat._last_combat_frame = 1000
+            combat.respond_to_worker_harassment = AsyncMock()
+
+            async def advance():
+                for loop in range(0, 112, step):
+                    bot.time = loop / 22.4
+                    await combat.on_step(loop // step)
+
+            asyncio.run(advance())
+            self.assertEqual(combat.respond_to_worker_harassment.await_count, 5)
+
+    def test_focus_fire_uses_weapon_and_range(self):
+        roach = FakeUnit(1, UnitTypeId.ROACH, Point2((0, 0)), True)
+        roach.ground_range = 4
+        roach.can_attack_air = False
+        marine = FakeUnit(2, UnitTypeId.MARINE, Point2((2, 0)))
+        medivac = FakeUnit(3, UnitTypeId.MEDIVAC, Point2((4, 0)))
+        medivac.is_flying = True
+        focus = FocusFireCoordinator()
+        self.assertIs(focus.select_focus_target(roach, [medivac, marine]), marine)
+        marine.position = Point2((6, 0))
+        self.assertIsNone(focus.select_focus_target(roach, [medivac, marine]))
+
+    def test_retreat_survives_attack_and_micro_until_safe(self):
+        bot = FakeBot()
+        bot.time = 400
+        bot.townhalls.extend(
+            FakeUnit(i, UnitTypeId.HATCHERY, Point2((50, 50 + i))) for i in (2, 3)
+        )
+        bot.units = UnitSource(
+            FakeUnit(i, UnitTypeId.ROACH, Point2((90, 90)), True) for i in range(5, 10)
+        )
+        for unit in bot.units:
+            unit.ground_range = 4
+        bot.enemy_units = FakeUnits(
+            FakeUnit(i, UnitTypeId.MARINE, Point2((92, 90)), True)
+            for i in range(200, 220)
+        )
+        bot.combat = CombatManager(bot)
+        micro = AdvancedMicroControllerV3(bot)
+        asyncio.run(bot.combat.on_step(2200))
+        asyncio.run(micro._execute_focus_fire(bot.units, bot.enemy_units))
+        self.assertEqual(bot.combat.retreating_tags, bot.units.tags)
+        self.assertEqual([cmd[0] for cmd in bot.actions], ["move"] * 5)
+
+        bot.time += 1
+        bot.enemy_units.clear()
+        asyncio.run(bot.combat.on_step(2222))
+        self.assertFalse(bot.combat.retreating_tags)
+        self.assertEqual(len(bot.combat._available_for_attack(bot.units)), 5)
+
     def test_air_harassment_evacuates_workers_and_uses_anti_air_queen(self):
         bot = FakeBot()
         oracle = FakeUnit(200, UnitTypeId.ORACLE, Point2((55, 55)), can_attack=True)

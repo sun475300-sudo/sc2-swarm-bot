@@ -62,7 +62,6 @@ from combat.rally_point_calculator import (
 
 from utils.distance_cache import DistanceCache
 from utils.frame_cache import FrameCache
-from utils.game_constants import GameFrequencies
 
 try:
     from combat.formation_manager import FormationManager as _FormationManager
@@ -129,8 +128,18 @@ class CombatManager:
 
             # Worker harassment and tagged harassment units need fast reactions,
             # so run them before the broader combat frame-skip pipeline.
-            if iteration % GameFrequencies.EVERY_SECOND == 0:
+            second = int(self.bot.time)
+            if self._last_worker_check_second != second:
+                self._last_worker_check_second = second
                 await self.respond_to_worker_harassment()
+            # *** Phase 23: 불리한 전투 후퇴 판단 ***
+            if self._last_army_check_second != second:
+                self._last_army_check_second = second
+                self.retreating_tags.clear()
+                await self._evaluate_army_retreat(iteration)
+                if not self._roach_rush_sent:
+                    await self._check_roach_rush_timing(iteration)
+
             await self.manage_harass_units(iteration)
 
             # * Phase 17: 긴급 상황 체크 (매 3프레임마다) *
@@ -168,13 +177,6 @@ class CombatManager:
                 await self._check_victory_conditions(iteration)
                 self._last_victory_check = iteration
 
-            # *** 6분 Roach Rush 타이밍 공격 체크 ***
-            if (
-                iteration % GameFrequencies.EVERY_SECOND == 0
-                and not self._roach_rush_sent
-            ):
-                await self._check_roach_rush_timing(iteration)
-
             # * 필수 기지 방어 체크 - 항상 최우선 *
             base_threat = await self._check_mandatory_base_defense(iteration)
 
@@ -185,10 +187,6 @@ class CombatManager:
             ):
                 await self._check_expansion_defense(iteration)
                 self._last_expansion_defense_check = iteration
-
-            # *** Phase 23: 불리한 전투 후퇴 판단 ***
-            if iteration % GameFrequencies.EVERY_SECOND == 0:
-                await self._evaluate_army_retreat(iteration)
 
             # *** INTEGRATED: MicroController handles all ground combat ***
             # NOTE: MicroController.on_step() is called by BotStepIntegrator (single caller)
@@ -240,6 +238,9 @@ class CombatManager:
             army_units = self._filter_army_units(getattr(self.bot, "units", []))
             air_units = self._filter_air_units(getattr(self.bot, "units", []))
             enemy_units = getattr(self.bot, "enemy_units", [])
+
+            army_units = self._available_for_attack(army_units)
+            air_units = self._available_for_attack(air_units)
 
             # * Unit Authority (유닛 제어 권한 필터링) *
             if hasattr(self.bot, "unit_authority") and self.bot.unit_authority:
@@ -628,7 +629,7 @@ class CombatManager:
             try:
                 from sc2.ids.unit_typeid import UnitTypeId
 
-                army_supply = sum(getattr(u, "supply_cost", 1) for u in ground_army)
+                army_supply = sum(self._unit_supply(u) for u in ground_army)
 
                 # * 서플라이 40 이상이면 강력한 타이밍 공격
                 if army_supply >= 40:
@@ -1782,8 +1783,8 @@ class CombatManager:
             return
 
         # 바퀴 수 체크
-        roaches = self.bot.units(UnitTypeId.ROACH)
-        if roaches.amount < self._roach_rush_min_count:
+        roaches = self._available_for_attack(self.bot.units(UnitTypeId.ROACH))
+        if len(roaches) < self._roach_rush_min_count:
             return
 
         # *** ROACH RUSH 발동! ***
@@ -1791,7 +1792,7 @@ class CombatManager:
         self._roach_rush_sent = True
 
         self.logger.info(
-            f"[ROACH RUSH] [*][*][*] 6분 바퀴 러시 발동! ({roaches.amount}마리) [*][*][*]"
+            f"[ROACH RUSH] [*][*][*] 6분 바퀴 러시 발동! ({len(roaches)}마리) [*][*][*]"
         )
 
         # 적 본진 찾기
@@ -1864,7 +1865,7 @@ class CombatManager:
                 army_units = [u for u in army_units if u.tag not in defense_tags]
 
             # 최소 군대 서플라이 확인
-            army_supply = sum(getattr(u, "supply_cost", 1) for u in army_units)
+            army_supply = sum(self._unit_supply(u) for u in army_units)
 
             # * Phase 20: 서플라이 기반 점진적 공격 임계값 *
             # * Anti-Protoss: Protoss shields regenerate, so small attacks are wasted.
@@ -1919,7 +1920,7 @@ class CombatManager:
 
             # * Phase 30: 사전 전투력 비교 - 적보다 압도적으로 약하면 공격 자제
             visible_enemy_supply = sum(
-                getattr(e, "supply_cost", 1)
+                self._unit_supply(e)
                 for e in self.bot.enemy_units
                 if hasattr(e, "can_attack") and e.can_attack
             )
@@ -2082,7 +2083,7 @@ class CombatManager:
         units = list(army_units or [])
         if not units or not attack_targets:
             return False
-        army_supply = sum(getattr(unit, "supply_cost", 1) for unit in units)
+        army_supply = sum(self._unit_supply(unit) for unit in units)
         if army_supply < 60:
             return False
 
@@ -2690,7 +2691,7 @@ class CombatManager:
         if not hasattr(self.bot, "units"):
             return
 
-        air_units = self._filter_air_units(self.bot.units)
+        air_units = self._available_for_attack(self._filter_air_units(self.bot.units))
         if not self._has_units(air_units):
             return
 
@@ -3041,6 +3042,7 @@ class CombatManager:
             UnitTypeId.RAVAGER: 3,
             UnitTypeId.HYDRALISK: 2,
             UnitTypeId.LURKERMP: 3,
+            UnitTypeId.LURKERMPBURROWED: 3,
             UnitTypeId.MUTALISK: 2,
             UnitTypeId.CORRUPTOR: 2,
             UnitTypeId.ULTRALISK: 6,
@@ -3053,6 +3055,19 @@ class CombatManager:
         else {}
     )
 
+    @classmethod
+    def _unit_supply(cls, unit) -> float:
+        unit_type = getattr(unit, "type_id", None)
+        if (
+            UnitTypeId
+            and isinstance(unit_type, UnitTypeId)
+            and unit_type in cls._SUPPLY_TABLE
+        ):
+            return cls._SUPPLY_TABLE[unit_type]
+        proto = getattr(getattr(unit, "_type_data", None), "_proto", None)
+        supply = getattr(proto, "food_required", getattr(unit, "supply_cost", 1))
+        return supply if isinstance(supply, (float, int)) else 1
+
     def _combat_power(self, units) -> float:
         """
         * Phase 41: HP 가중 전투력 계산 (supply x HP%)
@@ -3060,7 +3075,7 @@ class CombatManager:
         """
         total = 0.0
         for u in units:
-            supply = self._SUPPLY_TABLE.get(u.type_id, 1)
+            supply = self._unit_supply(u)
             hp_ratio = (
                 u.health / max(u.health_max, 1)
                 if hasattr(u, "health") and hasattr(u, "health_max")
@@ -3079,11 +3094,7 @@ class CombatManager:
         - 적 > 아군 * 1.3 (30% 열세): 랠리 포인트로 점진적 후퇴
         - 적 > 아군 * 1.5 (50% 열세): 가장 가까운 기지로 후퇴
         - 적 > 아군 * 2.0 (100% 열세): 본진으로 긴급 후퇴
-        - 승리 푸시 모드가 아닐 때
         """
-        if self._victory_push_active:
-            return
-
         try:
             enemy_units = self.bot.enemy_units
             if not enemy_units.exists:
@@ -3144,6 +3155,22 @@ class CombatManager:
         except Exception as e:
             self.logger.warning(f"Army retreat evaluation error: {e}")
 
+    def _available_for_attack(self, units):
+        board = getattr(self.bot, "blackboard", None)
+        defenders = board.get("defense_unit_tags", set()) if board else set()
+        if not self.retreating_tags and not defenders:
+            return units
+        return self._filter_collection(
+            units,
+            lambda u: u.tag not in self.retreating_tags and u.tag not in defenders,
+        )
+
+    def _order_retreat(self, unit, target):
+        action = unit.move(target)
+        accepted = action if isinstance(action, bool) else self.bot.do(action)
+        if accepted is not False:
+            self.retreating_tags.add(unit.tag)
+
     async def _retreat_to_base(self, units):
         """유닛들을 본진으로 후퇴시킵니다."""
         if not units:
@@ -3157,7 +3184,7 @@ class CombatManager:
         if main_base:
             for unit in units:
                 try:
-                    self.bot.do(unit.move(main_base))
+                    self._order_retreat(unit, main_base)
                 except (AttributeError, TypeError):
                     continue
 
@@ -3172,7 +3199,7 @@ class CombatManager:
         for unit in units:
             try:
                 closest_th = self.bot.townhalls.closest_to(unit.position)
-                self.bot.do(unit.move(closest_th.position))
+                self._order_retreat(unit, closest_th.position)
             except (AttributeError, TypeError):
                 continue
 
@@ -3192,7 +3219,7 @@ class CombatManager:
         if rally:
             for unit in units:
                 try:
-                    self.bot.do(unit.move(rally))
+                    self._order_retreat(unit, rally)
                 except (AttributeError, TypeError):
                     continue
 
@@ -3681,9 +3708,9 @@ class CombatManager:
             return False
 
         # Calculate army supplies
-        our_supply = sum(getattr(u, "supply_cost", 1) for u in army_units)
+        our_supply = sum(self._unit_supply(u) for u in army_units)
         enemy_supply = (
-            sum(getattr(u, "supply_cost", 1) for u in enemy_units) if enemy_units else 0
+            sum(self._unit_supply(u) for u in enemy_units) if enemy_units else 0
         )
 
         # Check cooldown (prevent spamming counter attacks)
@@ -4332,6 +4359,8 @@ class CombatManager:
             return
 
         for unit in alive_harassers:
+            if unit.tag in self.retreating_tags:
+                continue
             hp_fraction = getattr(unit, "health_percentage", None)
             if hp_fraction is None:
                 health_max = getattr(unit, "health_max", 0) or 0
@@ -4575,6 +4604,7 @@ class CombatManager:
         if not army_units:
             return
 
+        army_units = self._available_for_attack(army_units)
         # 최우선 목표: 적 건물
         attack_target = self._find_priority_attack_target()
         if not attack_target:
@@ -4601,24 +4631,10 @@ class CombatManager:
                 f"[VICTORY PUSH] [{int(game_time)}s] {len(army_units)} units attacking {target_str}"
             )
 
-    def _get_army_supply(self) -> int:
-        """현재 아군 병력의 supply 합계 계산"""
-        if not hasattr(self.bot, "units"):
-            return 0
-
-        army_units = self._filter_army_units(self.bot.units)
-        total_supply = 0
-
-        for unit in army_units:
-            try:
-                supply = getattr(unit, "supply_cost", 1)
-                if isinstance(supply, (int, float)):
-                    total_supply += supply
-            except (AttributeError, TypeError) as e:
-                # Supply calculation failed
-                continue
-
-        return int(total_supply)
+    def _get_army_supply(self) -> float:
+        """완성된 각 유닛의 인구수를 합산한다. 변태 비용이나 알 단위 비용은 제외한다."""
+        units = self._filter_army_units(getattr(self.bot, "units", []))
+        return sum(self._unit_supply(unit) for unit in units)
 
     def _calculate_rally_point(self):
         """랠리 포인트 계산 (rally_point_calculator 모듈 사용)"""

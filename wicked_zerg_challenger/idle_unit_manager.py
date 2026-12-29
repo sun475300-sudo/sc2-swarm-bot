@@ -50,6 +50,10 @@ class IdleUnitManager:
 
     def _is_unit_managed_by_other_system(self, unit_tag: int) -> bool:
         """* 다른 시스템이 제어 중인 유닛인지 확인 *"""
+        if unit_tag in getattr(
+            getattr(self.bot, "combat", None), "retreating_tags", set()
+        ):
+            return True
         # UnitAuthority 체크
         authority = getattr(self.bot, "unit_authority", None)
         if authority and unit_tag in authority.authorities:

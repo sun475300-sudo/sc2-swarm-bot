@@ -3,12 +3,15 @@ import asyncio
 import os
 import sys
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
+from types import SimpleNamespace
 
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from blackboard import GameStateBlackboard
+from blackboard import AuthorityMode, GameStateBlackboard
+from core.manager_factory import ManagerFactory
+from core.manager_registry import get_all_manager_configs
 from production_controller import ProductionController
 from sc2.ids.unit_typeid import UnitTypeId
 
@@ -183,6 +186,100 @@ class TestProductionControllerThirdBaseReserve(unittest.TestCase):
         )
 
         bot.do.assert_not_called()
+
+
+class TestProductionIntegration(unittest.TestCase):
+    def setUp(self):
+        self.hatch = Mock(tag=1)
+        self.bot = SimpleNamespace(
+            time=100,
+            minerals=500,
+            vespene=100,
+            supply_left=10,
+            supply_cap=40,
+            larva=[],
+            townhalls=SimpleNamespace(ready=SimpleNamespace(idle=[self.hatch])),
+            can_afford=Mock(return_value=True),
+            do=Mock(return_value=True),
+            tech_requirement_progress=Mock(return_value=1),
+            structures=Mock(return_value=SimpleNamespace(ready=True, exists=True)),
+        )
+        names = {
+            "blackboard",
+            "defense_coordinator",
+            "production_controller",
+            "unit_factory",
+        }
+        factory = ManagerFactory(self.bot)
+        factory.register_managers(
+            [cfg for cfg in get_all_manager_configs() if cfg.attribute_name in names]
+        )
+        self.assertEqual(factory.initialize_all(verbose=False)["succeeded"], len(names))
+        self.board = self.bot.blackboard
+        self.controller = self.bot.production_controller
+
+    def test_rush_trains_first_queen_without_larvae(self):
+        self.assertIs(self.bot.unit_factory.blackboard, self.board)
+        self.assertIs(self.controller.blackboard, self.board)
+        self.board.set("is_rush_detected", True)
+        self.bot.supply_used = 20
+        asyncio.run(self.bot.defense_coordinator._early_game_defense())
+        asyncio.run(self.controller.execute(1))
+        self.assertEqual(self.board.authority_mode, AuthorityMode.EMERGENCY)
+        self.hatch.train.assert_called_once_with(UnitTypeId.QUEEN)
+        self.assertEqual(self.board.get_next_production()[0], UnitTypeId.ZERGLING)
+        self.assertIsNone(self.board.get_next_production())
+
+    def test_larvae_are_used_once_and_unfilled_orders_keep_priority(self):
+        first, second = Mock(tag=2), Mock(tag=3)
+        self.bot.larva = [first, second]
+        self.board.request_production(UnitTypeId.ZERGLING, 1, "DefenseCoordinator", 0)
+        self.board.request_production(UnitTypeId.ROACH, 3, "UnitFactory", 1)
+        asyncio.run(self.controller.execute(1))
+        first.train.assert_called_once_with(UnitTypeId.ZERGLING)
+        second.train.assert_called_once_with(UnitTypeId.ROACH)
+        self.assertEqual(
+            self.board.production_queue[1], [(UnitTypeId.ROACH, 2, "UnitFactory")]
+        )
+        self.board.request_production(UnitTypeId.ROACH, 1, "UnitFactory", 2)
+        self.assertEqual(
+            self.board.get_next_production(), (UnitTypeId.ROACH, 1, "UnitFactory")
+        )
+        self.assertIsNone(self.board.get_next_production())
+
+    def test_issued_and_failed_commands_do_not_inflate_production(self):
+        busy, rejected, free = Mock(tag=2), Mock(tag=3), Mock(tag=4)
+        self.bot.unit_tags_received_action = {2}
+        rejected.train.return_value = False
+        free.train.return_value = True
+        self.bot.larva = [busy, rejected, free]
+        self.controller.request_unit(UnitTypeId.ROACH, count=2)
+        asyncio.run(self.controller.execute(1))
+        busy.train.assert_not_called()
+        self.bot.do.assert_not_called()
+        self.assertEqual(self.controller.units_produced[UnitTypeId.ROACH], 1)
+        self.assertEqual(self.board.get_next_production()[1], 1)
+
+    def test_overseer_morph_uses_an_overlord_instead_of_a_larva(self):
+        overlord = Mock(tag=8)
+        self.bot.units = Mock(
+            return_value=SimpleNamespace(ready=SimpleNamespace(idle=[overlord]))
+        )
+        self.controller.request_unit(UnitTypeId.OVERSEER)
+        asyncio.run(self.controller.execute(1))
+        self.bot.units.assert_called_with(UnitTypeId.OVERLORD)
+        overlord.train.assert_called_once_with(UnitTypeId.OVERSEER)
+        self.assertIsNone(self.board.get_next_production())
+
+    def test_auto_supply_skips_larva_used_by_queue(self):
+        self.bot.supply_left = 2
+        self.bot.already_pending = Mock(return_value=0)
+        first, second = Mock(tag=2), Mock(tag=3)
+        self.bot.larva = [first, second]
+        self.controller.request_unit(UnitTypeId.DRONE)
+        asyncio.run(self.controller.execute(1))
+        first.train.assert_called_once_with(UnitTypeId.DRONE)
+        second.train.assert_called_once_with(UnitTypeId.OVERLORD)
 
 
 if __name__ == "__main__":

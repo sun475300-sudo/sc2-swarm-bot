@@ -1072,37 +1072,27 @@ class FocusFireCoordinator:
         if not enemy_units:
             return None
 
-        # Find priority targets in range
-        unit_range = (
-            getattr(unit, "ground_range", 5)
-            if not getattr(unit, "is_flying", False)
-            else getattr(unit, "air_range", 5)
+        candidates = [enemy for enemy in enemy_units if self._can_hit(unit, enemy)]
+        return min(
+            candidates,
+            key=lambda enemy: (
+                enemy.type_id not in self.priority_types,
+                self.target_damage_count[enemy.tag],
+                enemy.health,
+            ),
+            default=None,
         )
 
-        priority_targets = [
-            e
-            for e in enemy_units
-            if e.type_id in self.priority_types
-            and unit.position.distance_to(e.position) <= unit_range + 2
-        ]
-
-        # If no priority targets, find any target in range
-        if not priority_targets:
-            priority_targets = [
-                e
-                for e in enemy_units
-                if unit.position.distance_to(e.position) <= unit_range + 2
-            ]
-
-        if not priority_targets:
-            return None
-
-        # Select target with least damage assigned (prevent overkill)
-        best_target = min(
-            priority_targets, key=lambda e: (self.target_damage_count[e.tag], e.health)
-        )
-
-        return best_target
+    @staticmethod
+    def _can_hit(unit, target) -> bool:
+        if Unit and isinstance(unit, Unit) and isinstance(target, Unit):
+            return unit.target_in_range(target)
+        flying = getattr(target, "is_flying", False) is True
+        weapon = "air" if flying else "ground"
+        if not getattr(unit, f"can_attack_{weapon}", True):
+            return False
+        attack_range = getattr(unit, f"{weapon}_range", 0)
+        return unit.position.distance_to(target.position) <= attack_range
 
     def assign_target(self, unit_tag: int, target_tag: int):
         """Assign unit to target."""
@@ -1230,9 +1220,18 @@ class AdvancedMicroControllerV3:
         if iteration % 44 == 0:  # Every ~2 seconds
             self._cleanup_dead_units()
 
+    def _available_units(self, unit_type):
+        units = self.bot.units(unit_type)
+        retreating = getattr(
+            getattr(self.bot, "combat", None), "retreating_tags", set()
+        )
+        if not retreating:
+            return units
+        return units.filter(lambda unit: unit.tag not in retreating)
+
     async def _execute_ravager_micro(self, current_time: float, enemy_units):
         """Execute Ravager Corrosive Bile shots."""
-        ravagers = self.bot.units(UnitTypeId.RAVAGER) if UnitTypeId else []
+        ravagers = self._available_units(UnitTypeId.RAVAGER) if UnitTypeId else []
         if ravagers:
             await self.ravager_micro.execute_bile_shots(
                 ravagers, enemy_units, self.bot, current_time
@@ -1240,19 +1239,19 @@ class AdvancedMicroControllerV3:
 
     async def _execute_lurker_micro(self, enemy_units):
         """Execute Lurker positioning and burrow management."""
-        lurkers = self.bot.units(UnitTypeId.LURKERMP) if UnitTypeId else []
+        lurkers = self._available_units(UnitTypeId.LURKERMP) if UnitTypeId else []
         if lurkers:
             await self.lurker_micro.execute_lurker_micro(lurkers, enemy_units, self.bot)
 
     async def _execute_queen_micro(self, friendly_units):
         """Execute Queen Transfuse."""
-        queens = self.bot.units(UnitTypeId.QUEEN) if UnitTypeId else []
+        queens = self._available_units(UnitTypeId.QUEEN) if UnitTypeId else []
         if queens:
             await self.queen_micro.execute_queen_micro(queens, friendly_units, self.bot)
 
     async def _execute_viper_micro(self, enemy_units, friendly_units):
         """Execute Viper abilities."""
-        vipers = self.bot.units(UnitTypeId.VIPER) if UnitTypeId else []
+        vipers = self._available_units(UnitTypeId.VIPER) if UnitTypeId else []
         if vipers:
             await self.viper_micro.execute_viper_micro(
                 vipers, enemy_units, friendly_units, self.bot
@@ -1260,7 +1259,7 @@ class AdvancedMicroControllerV3:
 
     async def _execute_corruptor_micro(self, current_time: float, enemy_units):
         """Execute Corruptor Caustic Spray."""
-        corruptors = self.bot.units(UnitTypeId.CORRUPTOR) if UnitTypeId else []
+        corruptors = self._available_units(UnitTypeId.CORRUPTOR) if UnitTypeId else []
         if corruptors:
             await self.corruptor_micro.execute_corruptor_micro(
                 corruptors, enemy_units, self.bot, current_time
@@ -1271,12 +1270,15 @@ class AdvancedMicroControllerV3:
         if not units or not enemy_units:
             return
 
-        # Get combat units
+        retreating = getattr(
+            getattr(self.bot, "combat", None), "retreating_tags", set()
+        )
         combat_units = (
             [
                 u
                 for u in units
-                if u.type_id
+                if u.tag not in retreating
+                and u.type_id
                 in {
                     UnitTypeId.ZERGLING,
                     UnitTypeId.ROACH,
@@ -1305,7 +1307,7 @@ class AdvancedMicroControllerV3:
 
     async def _execute_infestor_micro(self, current_time: float, enemy_units):
         """* Phase 18: Execute Infestor Fungal/Neural micro."""
-        infestors = self.bot.units(UnitTypeId.INFESTOR) if UnitTypeId else []
+        infestors = self._available_units(UnitTypeId.INFESTOR) if UnitTypeId else []
         if infestors:
             await self.infestor_micro.execute_infestor_micro(
                 infestors, enemy_units, self.bot, current_time
@@ -1313,7 +1315,7 @@ class AdvancedMicroControllerV3:
 
     async def _execute_baneling_micro(self, enemy_units):
         """* Phase 18: Execute Baneling detonation micro."""
-        banelings = self.bot.units(UnitTypeId.BANELING) if UnitTypeId else []
+        banelings = self._available_units(UnitTypeId.BANELING) if UnitTypeId else []
         if banelings:
             await self.baneling_micro.execute_baneling_micro(
                 banelings, enemy_units, self.bot
@@ -1331,7 +1333,7 @@ class AdvancedMicroControllerV3:
         if not UnitTypeId:
             return
 
-        broodlords = self.bot.units(UnitTypeId.BROODLORD)
+        broodlords = self._available_units(UnitTypeId.BROODLORD)
         if not broodlords.exists or not enemy_units:
             return
 

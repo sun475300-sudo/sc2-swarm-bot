@@ -4,15 +4,14 @@
 SC2 AI Arena 업로드용 패키지 생성기
 
 실행: python create_arena_package.py
-결과: 바탕화면에 WickedZergBotPro_Arena.zip 생성
+결과: 지정한 폴더에 대회 제출용 ZIP 생성
 """
 
 import argparse
-import fnmatch
 import os
 import zipfile
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # 설정
 PROJECT_DIR = Path(__file__).parent
@@ -24,75 +23,42 @@ INCLUDE_FILES = [
     "requirements.txt",
 ]
 
-INCLUDE_DIRS = [
-    "wicked_zerg_challenger",
-]
-
-# 제외할 패턴 (불필요한 파일)
-EXCLUDE_PATTERNS = [
-    "__pycache__",
-    "*.pyc",
-    "*.pyo",
-    ".git",
-    ".env*",
-    ".vscode",
-    ".idea",
-    "node_modules",
-    "comparison_reports",
-    "background_results",
-    "plots",
-    "checkpoints",
-    "replays",
-    "logs",
-    "test_results",
-    ".pytest_cache",
-    "tests",
-    "docs",
-    "visuals",
-    "data/games",
-    "data/reports",
-    "*.log",
-    "*.replay",
-    "*.pt",  # 학습 모델 (용량 큼)
-    "*.pth",
-    "*.onnx",
-    "credentials*",
-    "*.pem",
-    "*.key",
-    "PHASE_*",  # Phase 문서
-    "CLAUDE.md",
-    ".claude",
-]
-
-# Arena용 최소 requirements.txt 생성
-ARENA_REQUIREMENTS = """# SC2 AI Arena - Minimal Requirements
-burnysc2>=5.0.0
-numpy>=1.20.0
-aiohttp>=3.9.0
-s2clientprotocol>=4.19.0.0
-pyyaml>=6.0
-"""
+BOT_DIR = "wicked_zerg_challenger"
+ARENA_SOURCES = frozenset(
+    (PROJECT_DIR / "arena_sources.txt").read_text(encoding="utf-8").splitlines()
+)
 
 
 def should_exclude(path_str: str) -> bool:
-    """Match path components and glob patterns without dropping runtime code."""
-    normalized = str(path_str).replace("\\", "/")
-    parts = normalized.split("/")
-    for pattern in EXCLUDE_PATTERNS:
-        if "/" in pattern:
-            if pattern in normalized:
-                return True
-        elif any(fnmatch.fnmatchcase(part, pattern) for part in parts):
-            return True
-    return False
+    """패키지에는 검토한 실행 모듈과 설정만 포함한다."""
+    path = PurePosixPath(str(path_str).replace("\\", "/"))
+    if path.is_absolute() or ".." in path.parts:
+        return True
+    if path.parts and path.parts[0] in (BOT_DIR, "bot"):
+        path = path.relative_to(path.parts[0])
+    return path.as_posix() not in ARENA_SOURCES
+
+
+def _package_inputs():
+    sources = [f"{BOT_DIR}/{name}" for name in sorted(ARENA_SOURCES)]
+    if any(should_exclude(name) for name in sources):
+        raise ValueError("Invalid path in arena_sources.txt")
+    inputs = INCLUDE_FILES + sources
+    missing = []
+    for name in inputs:
+        path = PROJECT_DIR / name
+        if not path.is_file():
+            missing.append(name)
+        elif path.resolve() != PROJECT_DIR.resolve() / name:
+            raise ValueError(f"Unsafe Arena package path: {name}")
+    if missing:
+        raise FileNotFoundError("Missing Arena package inputs: " + ", ".join(missing))
+    return inputs
 
 
 def create_arena_zip(output_dir: Path, zip_name: str):
     """Arena 업로드용 ZIP 생성"""
-    missing = [name for name in INCLUDE_FILES if not (PROJECT_DIR / name).is_file()]
-    missing.extend(name for name in INCLUDE_DIRS if not (PROJECT_DIR / name).is_dir())
-    if missing:
-        raise FileNotFoundError("Missing Arena package inputs: " + ", ".join(missing))
+    inputs = _package_inputs()
     zip_path = output_dir / zip_name
     print(f"=" * 60)
     print(f"  SC2 AI Arena 패키지 생성기")
@@ -103,57 +69,15 @@ def create_arena_zip(output_dir: Path, zip_name: str):
     # CI/Linux 환경에서도 동작하도록 출력 디렉토리를 보장
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    file_count = 0
+    file_count = len(inputs)
     total_size = 0
-
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        # 1. 루트 파일 추가
-        for fname in INCLUDE_FILES:
-            fpath = PROJECT_DIR / fname
-            if fpath.exists():
-                if fname == "requirements.txt":
-                    # Arena용 최소 requirements로 대체
-                    zf.writestr("requirements.txt", ARENA_REQUIREMENTS)
-                    print(f"  [대체] requirements.txt → Arena 최소 버전")
-                else:
-                    zf.write(fpath, fname)
-                    print(f"  [추가] {fname}")
-                file_count += 1
-
-        # 2. 봇 소스 디렉토리 추가
-        for dir_name in INCLUDE_DIRS:
-            dir_path = PROJECT_DIR / dir_name
-            if not dir_path.exists():
-                print(f"  [경고] {dir_name} 디렉토리 없음!")
-                continue
-
-            for root, dirs, files in os.walk(dir_path):
-                # 제외 디렉토리 필터
-                dirs[:] = [d for d in dirs if not should_exclude(d)]
-
-                for file in files:
-                    full_path = Path(root) / file
-                    rel_path = full_path.relative_to(PROJECT_DIR)
-                    rel_str = rel_path.as_posix()
-
-                    if should_exclude(rel_str):
-                        continue
-
-                    # 테스트/문서 파일 제외 (봇 실행에 불필요)
-                    if file.startswith("test_") or file.endswith(".md"):
-                        continue
-
-                    try:
-                        zf.write(full_path, rel_str)
-                        fsize = full_path.stat().st_size
-                        total_size += fsize
-                        file_count += 1
-                    except ValueError:
-                        # ZIP timestamp issue — read and write manually
-                        data = full_path.read_bytes()
-                        zf.writestr(rel_str, data)
-                        total_size += len(data)
-                        file_count += 1
+    with zipfile.ZipFile(
+        zip_path, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False
+    ) as zf:
+        for name in inputs:
+            path = PROJECT_DIR / name
+            zf.write(path, name)
+            total_size += path.stat().st_size
 
     # 결과 출력
     zip_size = zip_path.stat().st_size

@@ -25,6 +25,12 @@ spec.loader.exec_module(packager)
         "bot/__pycache__/module.pyc",
         "bot/.env.production",
         "bot/credentials.json",
+        "bot/token.json",
+        "bot/secrets/dummy.json",
+        "bot/local_config.py",
+        "bot/local_training/models/dummy.npz",
+        "bot/local_training/data/training_stats.json",
+        "bot/../run.py",
         "bot/local_training/comparison_reports/report.json",
     ],
 )
@@ -53,11 +59,39 @@ def test_missing_inputs_fail_before_writing_partial_archive(tmp_path, monkeypatc
     assert not (tmp_path / "bot.zip").exists()
 
 
+def test_archive_never_includes_extra_local_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(packager, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(packager, "ARENA_SOURCES", {"bot.py"})
+    folder = tmp_path / packager.BOT_DIR
+    folder.mkdir()
+    for name in packager.INCLUDE_FILES:
+        (tmp_path / name).write_text("ok")
+    for name in (
+        "bot.py",
+        "local_config.py",
+        "token.json",
+        "secrets/dummy.json",
+        "local_training/models/dummy.npz",
+    ):
+        file = folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("fixture")
+    archive = packager.create_arena_zip(tmp_path, "test.zip")
+    with zipfile.ZipFile(archive) as package:
+        assert set(package.namelist()) == set(packager.INCLUDE_FILES) | {
+            f"{packager.BOT_DIR}/bot.py"
+        }
+
+
 def test_built_zip_imports_real_bot_and_economy_from_extracted_package(tmp_path):
     archive = packager.create_arena_zip(tmp_path, "bot.zip")
     extracted = tmp_path / "extracted"
     with zipfile.ZipFile(archive) as package:
         assert package.testzip() is None
+        assert "wicked_zerg_challenger/strategy/atlas_opening.py" in package.namelist()
+        assert (
+            "wicked_zerg_challenger/config/strategy_config.json" in package.namelist()
+        )
         names = package.namelist()
         assert "wicked_zerg_challenger/local_training/production_resilience.py" in names
         assert not any("__pycache__" in name for name in names)
@@ -72,6 +106,7 @@ sys.path.insert(0, str(root / 'wicked_zerg_challenger'))
 entrypoint = runpy.run_path(str(root / 'run.py'), run_name='arena_smoke')
 from sc2.bot_ai import BotAI
 from economy_manager import EconomyManager
+from strategy.atlas_opening import AtlasOpening
 from local_training.production_resilience import ProductionResilience, BALANCER_AVAILABLE
 from local_training.hierarchical_rl.improved_hierarchical_rl import HierarchicalRLSystem
 from arena.preflight_validator import PreflightValidator

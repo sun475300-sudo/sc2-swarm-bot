@@ -185,7 +185,12 @@ class MultiProngCoordinator:
             if not target:
                 continue
 
+            retreating = getattr(
+                getattr(self.bot, "combat", None), "retreating_tags", set()
+            )
             for tag in unit_tags:
+                if tag in retreating:
+                    continue
                 unit = self.bot.units.find_by_tag(tag)
                 if unit and target:  # target이 유효한지도 체크
                     self.bot.do(unit.attack(target))

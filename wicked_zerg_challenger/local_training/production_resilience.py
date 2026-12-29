@@ -203,7 +203,13 @@ class ProductionResilience:
                     return None
 
                 reservations[structure_type] = now
-                return await original_build(structure_type, *args, **kwargs)
+                ordered = False
+                try:
+                    ordered = await original_build(structure_type, *args, **kwargs)
+                    return ordered
+                finally:
+                    if not ordered and reservations.get(structure_type) == now:
+                        reservations.pop(structure_type, None)
 
             self.bot.build = _build_with_reservation  # type: ignore
             self.bot._build_reservation_wrapped = True

@@ -561,7 +561,7 @@ class ScoringSystem:
         게임 종료 시 최종 점수 계산 및 저장
 
         Args:
-            result: "win" or "loss"
+            result: "win", "loss", "tie" or "unknown"
 
         Returns:
             Dict: 게임 종합 점수 리포트
@@ -575,7 +575,7 @@ class ScoringSystem:
             # 빠른 승리 추가 보너스
             if game_time < 480:
                 self.domains["strategy"].add(+10, f"빠른 승리 ({game_time:.0f}초)")
-        else:
+        elif result == "loss":
             for domain in self.domains.values():
                 domain.add(-10, "패배 패널티")
             # 초반 패배 추가 패널티

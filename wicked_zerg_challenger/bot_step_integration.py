@@ -806,6 +806,12 @@ class BotStepIntegrator:
             if hasattr(self.bot, "blackboard") and self.bot.blackboard:
                 await self._update_blackboard_state(iteration)
 
+            opening = getattr(self.bot, "atlas_opening", None)
+            atlas_active = opening is not None and opening.active is True
+            if atlas_active:
+                self.bot.blackboard.current_strategy = "atlas"
+                self.bot.blackboard.build_order_complete = False
+
             # 0. Performance Optimizer 프레임 시작
             if (
                 hasattr(self.bot, "performance_optimizer")
@@ -897,7 +903,11 @@ class BotStepIntegrator:
                     self._logic_tracker.end_logic("CreepDenial", start_time)
 
             # 0.017 Hive Tech Maximizer (군락 기술 극대화)
-            if hasattr(self.bot, "hive_tech") and self.bot.hive_tech:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "hive_tech")
+                and self.bot.hive_tech
+            ):
                 await self.bot.hive_tech.on_step(iteration)
 
             # 0.02 *** Spatial Optimizer & Data Cache (최우선 최적화) ***
@@ -985,7 +995,7 @@ class BotStepIntegrator:
                         raise
 
             # 0.03 *** Build Order System (빌드 오더 - 최최우선) ***
-            if self.bot.time < 300.0:  # 5분 이내 (Roach Rush 지원)
+            if opening is None and self.bot.time < 300.0:
                 if not hasattr(self.bot, "build_order_system"):
                     if BuildOrderSystem is not None:
                         try:
@@ -1167,7 +1177,11 @@ class BotStepIntegrator:
                     self._logic_tracker.end_logic("WorkerCombat", start_time)
 
             # 0.052 *** Strict Upgrade Priority (업그레이드 우선순위) ***
-            if hasattr(self.bot, "upgrade_priority") and self.bot.upgrade_priority:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "upgrade_priority")
+                and self.bot.upgrade_priority
+            ):
                 start_time = self._logic_tracker.start_logic("UpgradePriority")
                 try:
                     await self.bot.upgrade_priority.on_step()
@@ -1187,7 +1201,11 @@ class BotStepIntegrator:
                     self._logic_tracker.end_logic("UpgradePriority", start_time)
 
             # 0.055 *** RL Tech Adapter (적 테크 기반 적응) ***
-            if hasattr(self.bot, "rl_tech_adapter") and self.bot.rl_tech_adapter:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "rl_tech_adapter")
+                and self.bot.rl_tech_adapter
+            ):
                 start_time = self._logic_tracker.start_logic("RLTechAdapter")
                 try:
                     await self.bot.rl_tech_adapter.on_step(iteration)
@@ -1240,7 +1258,11 @@ class BotStepIntegrator:
                     self.bot.gas_shortage = ratio_adjustments.get("gas_shortage", False)
 
                     # UnitFactory에 조정된 비율 전달
-                    if hasattr(self.bot, "unit_factory") and self.bot.unit_factory:
+                    if (
+                        not atlas_active
+                        and hasattr(self.bot, "unit_factory")
+                        and self.bot.unit_factory
+                    ):
                         self.bot.unit_factory.gas_unit_ratio_target = (
                             self.bot.current_gas_ratio
                         )
@@ -1435,7 +1457,11 @@ class BotStepIntegrator:
             #         self._logic_tracker.end_logic("ActiveScout", start_time)
 
             # 0.064 *** Upgrade Coordination System (업그레이드 타이밍) ***
-            if hasattr(self.bot, "upgrade_coord") and self.bot.upgrade_coord:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "upgrade_coord")
+                and self.bot.upgrade_coord
+            ):
                 start_time = self._logic_tracker.start_logic("UpgradeCoord")
                 try:
                     await self.bot.upgrade_coord.on_step(iteration)
@@ -1521,7 +1547,11 @@ class BotStepIntegrator:
                     self._logic_tracker.end_logic("AdvancedScoutV2", start_time)
 
             # 0.062 *** Build Order Optimizer (Phase 9 - 빌드 최적화) ***
-            if hasattr(self.bot, "build_order_opt") and self.bot.build_order_opt:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "build_order_opt")
+                and self.bot.build_order_opt
+            ):
                 start_time = self._logic_tracker.start_logic("BuildOrderOpt")
                 try:
                     await self.bot.build_order_opt.on_step(iteration)
@@ -1757,7 +1787,7 @@ class BotStepIntegrator:
 
             # 2.5 Tech Coordinator (테크 건물 건설 조정) *
             # Production 전에 테크 건설 요청을 처리
-            if self.bot.tech_coordinator:
+            if not atlas_active and self.bot.tech_coordinator:
                 start_time = self._logic_tracker.start_logic("TechCoordinator")
                 try:
                     await self.bot.tech_coordinator.update()
@@ -1778,6 +1808,7 @@ class BotStepIntegrator:
                 start_time = self._logic_tracker.start_logic("ProductionController")
                 try:
                     await self.bot.production_controller.execute(iteration)
+                    atlas_active = opening is not None and opening.active is True
 
                     # 주기적으로 통계 출력
                     if iteration % 50 == 0:
@@ -1802,7 +1833,11 @@ class BotStepIntegrator:
 
             # 3.5 Unit Factory (ProductionController에 생산 요청 위임)
             # UnitFactory는 생산 큐만 관리, 실제 생산은 ProductionController가 처리
-            if hasattr(self.bot, "unit_factory") and self.bot.unit_factory:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "unit_factory")
+                and self.bot.unit_factory
+            ):
                 start_time = self._logic_tracker.start_logic("UnitFactory")
                 try:
                     # UnitFactory는 이제 Blackboard에 생산 요청만 등록
@@ -1816,7 +1851,7 @@ class BotStepIntegrator:
 
             # 3.6 Economy Manager - Overlord Priority (Army -> Overlord -> Strategy)
             # 대군주 생산을 전략/드론보다 우선순위에 둠
-            if hasattr(self.bot, "economy") and self.bot.economy:
+            if not atlas_active and hasattr(self.bot, "economy") and self.bot.economy:
                 # _train_overlord_if_needed 메서드 직접 호출
                 train_ov_method = getattr(
                     self.bot.economy, "_train_overlord_if_needed", None
@@ -1825,7 +1860,7 @@ class BotStepIntegrator:
                     await train_ov_method()
 
             # 4. Production (생산)
-            if self.bot.production:
+            if not atlas_active and self.bot.production:
                 start_time = self._logic_tracker.start_logic("Production")
                 success = True
                 try:
@@ -1840,7 +1875,7 @@ class BotStepIntegrator:
 
             # 4.2 Aggressive Strategies (초반 공격 전략) - * MOVED AFTER PRODUCTION *
             # Production과 UnitFactory 이후 실행하여 애벌레 경쟁 최소화
-            if iteration % 4 == 0:  # 4프레임마다 실행
+            if opening is None and iteration % 4 == 0:
                 await self._safe_manager_step(
                     getattr(self.bot, "aggressive_strategies", None),
                     iteration,
@@ -2049,14 +2084,19 @@ class BotStepIntegrator:
                     self._logic_tracker.end_logic("CreepV2", start_time)
 
             # 4.5. Evolution Upgrades (공방 업그레이드)
-            await self._safe_manager_step(
-                getattr(self.bot, "upgrade_manager", None),
-                iteration,
-                "Upgrade manager",
-            )
+            if not atlas_active:
+                await self._safe_manager_step(
+                    getattr(self.bot, "upgrade_manager", None),
+                    iteration,
+                    "Upgrade manager",
+                )
 
             # 4.6 * NEW: Upgrade Resource Planner (업그레이드 자원 계획) *
-            if hasattr(self.bot, "upgrade_planner") and self.bot.upgrade_planner:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "upgrade_planner")
+                and self.bot.upgrade_planner
+            ):
                 start_time = self._logic_tracker.start_logic("UpgradePlanner")
                 try:
                     await self.bot.upgrade_planner.on_step(iteration)
@@ -2081,7 +2121,11 @@ class BotStepIntegrator:
                     self._logic_tracker.end_logic("UpgradePlanner", start_time)
 
             # 5. Advanced Building Manager (최신 개선 사항)
-            if hasattr(self.bot, "building_manager") and self.bot.building_manager:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "building_manager")
+                and self.bot.building_manager
+            ):
                 start_time = self._logic_tracker.start_logic("BuildingManager")
                 success = True
                 try:
@@ -2095,7 +2139,7 @@ class BotStepIntegrator:
                         "BuildingManager", start_time, success
                     )
 
-            if hasattr(self.bot, "advanced_building_manager"):
+            if not atlas_active and hasattr(self.bot, "advanced_building_manager"):
                 start_time = self._logic_tracker.start_logic("AdvancedBuilding")
                 success = True
                 try:
@@ -2132,7 +2176,7 @@ class BotStepIntegrator:
                     )
 
             # 6. Aggressive Tech Builder (최신 개선 사항)
-            if hasattr(self.bot, "aggressive_tech_builder"):
+            if not atlas_active and hasattr(self.bot, "aggressive_tech_builder"):
                 start_time = self._logic_tracker.start_logic("AggressiveTech")
                 success = True
                 try:
@@ -2408,7 +2452,11 @@ class BotStepIntegrator:
                     self._logic_tracker.end_logic("LateGameOpt", start_time)
 
             # 12.2 *** Adaptive Build Order AI (Phase 8 - 적응형 빌드) ***
-            if hasattr(self.bot, "adaptive_build") and self.bot.adaptive_build:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "adaptive_build")
+                and self.bot.adaptive_build
+            ):
                 start_time = self._logic_tracker.start_logic("AdaptiveBuild")
                 try:
                     await self.bot.adaptive_build.on_step(iteration)
@@ -2448,7 +2496,11 @@ class BotStepIntegrator:
                     self._logic_tracker.end_logic("TimingAttacks", start_time)
 
             # 12.4 *** Proxy Hatchery Tactics (Phase 8 - 프록시 전술) ***
-            if hasattr(self.bot, "proxy_hatch") and self.bot.proxy_hatch:
+            if (
+                not atlas_active
+                and hasattr(self.bot, "proxy_hatch")
+                and self.bot.proxy_hatch
+            ):
                 start_time = self._logic_tracker.start_logic("ProxyHatch")
                 try:
                     await self.bot.proxy_hatch.on_step(iteration)

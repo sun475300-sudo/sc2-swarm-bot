@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, Mock, patch
 import pytest
 
 try:
+    from sc2.data import Race
     from sc2.ids.unit_typeid import UnitTypeId
     from sc2.position import Point2
 except ImportError:
@@ -78,6 +79,21 @@ class TestAdvancedScoutSystemV2:
             pytest.skip("AdvancedScoutingSystemV2 not available")
 
     # ===== Interval Calculation Tests =====
+
+    @pytest.mark.parametrize(
+        "race,assigned", [(Race.Terran, True), (Race.Protoss, True), (Race.Zerg, False)]
+    )
+    def test_drop_watch_uses_sc2_race(self, race, assigned):
+        self.bot.time = 400
+        self.bot.enemy_race = race
+        overlord = create_mock_unit(UnitTypeId.OVERLORD)
+        available = self.bot.units.return_value.idle.filter.return_value
+        available.amount = 1
+        available.closest_to.return_value = overlord
+        self.scout_system._drop_watch_positions = [Point2((30, 20))]
+        self.scout_system._monitor_drop_paths()
+        assert overlord.move.called is assigned
+        assert (overlord.tag in self.scout_system.active_scouts) is assigned
 
     def test_early_game_interval(self):
         """Test early game interval (0-5 min) = 25s"""

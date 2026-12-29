@@ -18,6 +18,8 @@ import os
 from datetime import datetime
 from typing import Dict, List
 
+from utils.game_result import normalize_result, outcome_label
+
 logger = logging.getLogger("GameResultReporter")
 
 
@@ -50,10 +52,10 @@ class GameResultReporter:
         opponent_race = normalized.get("opponent_race", "Unknown")
         map_name = normalized.get("map_name", "Unknown")
 
-        result_emoji = "VICTORY" if result.upper() in ("WIN", "VICTORY") else "DEFEAT"
+        result_name = result.upper()
 
         report_lines.append("=" * 60)
-        report_lines.append(f"  GAME RESULT REPORT - {result_emoji}")
+        report_lines.append(f"  GAME RESULT REPORT - {result_name}")
         report_lines.append("=" * 60)
         report_lines.append(f"  Map: {map_name}")
         report_lines.append(f"  Opponent: {opponent_race}")
@@ -103,7 +105,7 @@ class GameResultReporter:
 
         # === 6. 승패 원인 ===
         report_lines.append("--- RESULT ANALYSIS ---")
-        if analytics_data:
+        if analytics_data and result == "Defeat":
             defeat_reason = analytics_data.get("defeat_reason", "")
             if defeat_reason:
                 report_lines.append(f"  Defeat Reason: {defeat_reason}")
@@ -161,7 +163,7 @@ class GameResultReporter:
         """
         # Already normalized? (has 'result' at top level)
         if "result" in game_data and "meta" not in game_data:
-            return game_data
+            return {**game_data, "result": normalize_result(game_data["result"])}
 
         normalized = {}
 
@@ -169,7 +171,7 @@ class GameResultReporter:
         meta = game_data.get("meta", {})
         game_result = game_data.get("game_result", {})
 
-        normalized["result"] = game_result.get("result", "UNKNOWN")
+        normalized["result"] = normalize_result(game_result.get("result"))
         normalized["game_time"] = game_result.get("duration", 0)
         normalized["opponent_race"] = meta.get("opponent_race", "Unknown").replace(
             "Race.", ""
@@ -242,13 +244,13 @@ class GameResultReporter:
         snapshots = normalized["resource_snapshots"]
         last_snapshot = snapshots[-1] if snapshots else {}
         normalized["final_stats"] = {
-            "worker_count": last_snapshot.get(
-                "workers", game_result.get("final_workers", 0)
+            "worker_count": game_result.get(
+                "final_workers", last_snapshot.get("workers", 0)
             ),
-            "army_supply": last_snapshot.get(
-                "supply_army", game_result.get("final_supply", 0)
+            "army_supply": game_result.get(
+                "final_army_supply", last_snapshot.get("supply_army", 0)
             ),
-            "base_count": last_snapshot.get("bases", game_result.get("final_bases", 0)),
+            "base_count": game_result.get("final_bases", last_snapshot.get("bases", 0)),
             "minerals": game_result.get(
                 "final_minerals", last_snapshot.get("minerals", 0)
             ),
@@ -441,7 +443,7 @@ class GameResultReporter:
             army = final_stats.get("army_supply", 0)
             if army > 100:
                 lines.append("Strong army supply at game end")
-        else:
+        elif result == "Defeat":
             # 패배 분석
             workers = final_stats.get("worker_count", 0)
             army = final_stats.get("army_supply", 0)
@@ -504,13 +506,13 @@ class GameResultReporter:
             )
 
         # 5. 빠른 패배
-        if result.upper() not in ("WIN", "VICTORY") and game_time < 240:
+        if result == "Defeat" and game_time < 240:
             suggestions.append(
                 "Lost before 4 minutes - review early defense (spine crawlers, queens, zerglings)"
             )
 
         # 6. 긴 게임 패배
-        if result.upper() not in ("WIN", "VICTORY") and game_time > 600:
+        if result == "Defeat" and game_time > 600:
             suggestions.append(
                 "Late game loss - check tech transitions and army composition"
             )
@@ -554,7 +556,7 @@ class GameResultReporter:
         stats = normalized.get("final_stats", {})
 
         return (
-            f"{'WIN' if result.upper() in ('WIN','VICTORY') else 'LOSS'} "
+            f"{outcome_label(result).upper()} "
             f"vs {opponent} on {map_name} "
             f"({self._format_time(game_time)}) "
             f"| Workers:{stats.get('worker_count','?')} "

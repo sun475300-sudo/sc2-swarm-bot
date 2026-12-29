@@ -21,6 +21,8 @@ _config_logger = logging.getLogger("GameConfig")
 class GameConfig:
     """게임 설정 (기본값)"""
 
+    USE_ATLAS_OPENING = True
+
     # ========== 게임 단계 타이밍 ==========
     OPENING_PHASE_END = 180  # 3분 (오프닝 종료)
     EARLY_GAME_END = 360  # 6분 (초반 종료)

@@ -310,12 +310,6 @@ class DefenseCoordinator:
         - CRITICAL: 대규모 공격 또는 올인
         """
         self.detected_threats.clear()
-        # * Phase 29: 위협 없으면 방어 태그 클리어 -> 공격에 재투입 가능
-        if not self.bot.enemy_units and self.defending_units:
-            self.defending_units.clear()
-            if self.blackboard and hasattr(self.blackboard, "set"):
-                self.blackboard.set("defense_unit_tags", set())
-
         # 우리 기지 위치
         bases = list(self.bot.townhalls)
 
@@ -394,6 +388,9 @@ class DefenseCoordinator:
                         else:
                             supply_value = 2
                     total_enemy_supply += supply_value
+
+        if not self.detected_threats:
+            self._release_defenders()
 
         # 게임 시간 고려한 러시 판정 (설정값 사용)
         game_time = self.bot.time
@@ -686,6 +683,25 @@ class DefenseCoordinator:
             random_alternative=False,
         )
 
+    async def _build_crawler(self, structure, base, distance) -> bool:
+        position = base.position.towards(self.bot.game_info.map_center, distance)
+        resources = getattr(self.bot, "resource_manager", None)
+        if not resources:
+            return self.bot.can_afford(structure) and await self._build_near(
+                structure, position
+            )
+
+        cost = self.bot.calculate_cost(structure)
+        if not await resources.try_reserve(
+            cost.minerals, cost.vespene, "DefenseCoordinator"
+        ):
+            return False
+        try:
+            return await self._build_near(structure, position)
+        finally:
+            # 성공한 명령의 비용은 BotAI.build가 이미 반영한다.
+            await resources.release("DefenseCoordinator")
+
     async def _build_base_defense(self, base) -> None:
         """기지별 방어 건물 배치 (설정값 사용)"""
         if self._ready_base_count() < 3 and not self._is_base_threatened(base):
@@ -738,28 +754,9 @@ class DefenseCoordinator:
 
         # 부족하면 건설 요청
         if len(spines_nearby) < target_spines:
-            cost = self.bot.calculate_cost(UnitTypeId.SPINECRAWLER)
-            # * ResourceManager를 통한 자원 예약 (Race Condition 방지)
-            can_afford = False
-            if hasattr(self.bot, "resource_manager") and self.bot.resource_manager:
-                can_afford = await self.bot.resource_manager.try_reserve(
-                    cost.minerals, cost.vespene, "DefenseCoordinator"
-                )
-            else:
-                can_afford = self.bot.can_afford(UnitTypeId.SPINECRAWLER)
-
-            if can_afford:
-                # 건설 위치: 기지 앞쪽 (설정값 사용)
-                spine_distance = self.config.SPINE_BUILD_DISTANCE if self.config else 8
-                build_pos = base.position.towards(
-                    self.bot.game_info.map_center, spine_distance
-                )
-
-                # 건설 (점막 체크 필요)
-                if await self._build_near(UnitTypeId.SPINECRAWLER, build_pos):
-                    self.logger.info(f"[DEFENSE] Building Spine Crawler at base")
-            else:
-                pass  # 자원 부족 또는 예약 실패
+            distance = self.config.SPINE_BUILD_DISTANCE if self.config else 8
+            if await self._build_crawler(UnitTypeId.SPINECRAWLER, base, distance):
+                self.logger.info("[DEFENSE] Building Spine Crawler at base")
 
         # 공중 위협 시 포자 촉수 (Reactive, 설정값 사용)
         if (
@@ -773,27 +770,9 @@ class DefenseCoordinator:
             )
 
             if len(spores_nearby) == 0:
-                cost = self.bot.calculate_cost(UnitTypeId.SPORECRAWLER)
-                can_afford = False
-                if hasattr(self.bot, "resource_manager") and self.bot.resource_manager:
-                    can_afford = await self.bot.resource_manager.try_reserve(
-                        cost.minerals, cost.vespene, "DefenseCoordinator"
-                    )
-                else:
-                    can_afford = self.bot.can_afford(UnitTypeId.SPORECRAWLER)
-
-                if can_afford:
-                    spore_distance = (
-                        self.config.SPORE_BUILD_DISTANCE if self.config else 6
-                    )
-                    build_pos = base.position.towards(
-                        self.bot.game_info.map_center, spore_distance
-                    )
-
-                    if await self._build_near(UnitTypeId.SPORECRAWLER, build_pos):
-                        self.logger.info(
-                            f"[DEFENSE] Building Spore Crawler (reactive - air threat)"
-                        )
+                distance = self.config.SPORE_BUILD_DISTANCE if self.config else 6
+                if await self._build_crawler(UnitTypeId.SPORECRAWLER, base, distance):
+                    self.logger.info("[DEFENSE] Building reactive Spore Crawler")
 
     # ========== Proactive 공중 방어 * NEW * ==========
 
@@ -834,37 +813,13 @@ class DefenseCoordinator:
             )
             return
 
-        # 자원 확인 (설정값 사용)
-        cost = self.bot.calculate_cost(UnitTypeId.SPORECRAWLER)
-        can_afford = False
-        if hasattr(self.bot, "resource_manager") and self.bot.resource_manager:
-            can_afford = await self.bot.resource_manager.try_reserve(
-                cost.minerals, cost.vespene, "DefenseCoordinator"
-            )
-        else:
-            can_afford = self.bot.can_afford(UnitTypeId.SPORECRAWLER)
-
-        if not can_afford:
-            self.logger.debug(
-                "[%ds] proactive spore awaiting resources: %sm (need %sm)",
-                int(game_time),
-                self.bot.minerals,
-                cost.minerals,
-            )
-            return
-
-        # 건설 위치: 본진 기지 앞쪽 (설정값 사용)
         if not self.bot.townhalls.exists:
             return
-
-        main_base = self.bot.townhalls.first
-        spore_distance = self.config.SPORE_BUILD_DISTANCE if self.config else 6
-        build_pos = main_base.position.towards(
-            self.bot.game_info.map_center, spore_distance
-        )
-
+        distance = self.config.SPORE_BUILD_DISTANCE if self.config else 6
         try:
-            if await self._build_near(UnitTypeId.SPORECRAWLER, build_pos):
+            if await self._build_crawler(
+                UnitTypeId.SPORECRAWLER, self.bot.townhalls.first, distance
+            ):
                 self.proactive_spore_requested = True
                 self.logger.info(
                     f"[DEFENSE] [{int(game_time)}s] Proactive Spore Crawler 건설! (목표: 3:00)"
@@ -874,27 +829,36 @@ class DefenseCoordinator:
 
     # ========== 병력 방어 배치 ==========
 
+    def _release_defenders(self) -> None:
+        self.defending_units.clear()
+        if self.blackboard:
+            self.blackboard.set("defense_unit_tags", set())
+
+    def _defense_base(self):
+        if not self.bot.townhalls:
+            return None
+        attacked = [
+            base
+            for base in self.bot.townhalls
+            if base.tag in self.blackboard.attacked_bases
+        ]
+        candidates = attacked or self.bot.townhalls
+        position = self.blackboard.threat.threat_position
+        if position is None:
+            return candidates[0]
+        return min(candidates, key=lambda base: base.position.distance_to(position))
+
     async def _position_defense_units(self) -> None:
         """병력을 방어 위치에 배치"""
         if not self.blackboard or not self.blackboard.should_defend():
+            self._release_defenders()
             return
-        # 건물만 남은 위협이면 그 건물을 부수러 갈 병력을 불러들이지 않는다
-        if not self.bot.enemy_units and not self.blackboard.threat.is_rushing:
+        if not self.detected_threats and not self.blackboard.threat.is_rushing:
+            self._release_defenders()
             return
-
-        # 방어할 기지 선택 (공격받은 기지 우선)
-        target_base = None
-
-        if self.blackboard.attacked_bases:
-            for base in self.bot.townhalls:
-                if base.tag in self.blackboard.attacked_bases:
-                    target_base = base
-                    break
-
-        if not target_base and self.bot.townhalls:
-            target_base = self.bot.townhalls.first
-
+        target_base = self._defense_base()
         if not target_base:
+            self._release_defenders()
             return
 
         # 방어 병력 모집 (근처 유닛만, 공격 중인 원거리 유닛은 제외)
@@ -923,17 +887,13 @@ class DefenseCoordinator:
         # 방어 위치: 기지 앞쪽
         defense_pos = target_base.position.towards(self.bot.game_info.map_center, 5)
 
-        # 병력 이동
+        self.defending_units.intersection_update(unit.tag for unit in defense_units)
         for unit in defense_units:
             if unit.distance_to(defense_pos) > 10:
                 self.bot.do(unit.move(defense_pos))
                 self.defending_units.add(unit.tag)
 
-        # * Phase 29: 방어 유닛 태그를 Blackboard에 전파 (combat_manager 충돌 방지)
-        if self.blackboard and hasattr(self.blackboard, "set"):
-            existing_tags = self.blackboard.get("defense_unit_tags", set()) or set()
-            merged_tags = existing_tags | self.defending_units
-            self.blackboard.set("defense_unit_tags", merged_tags)
+        self.blackboard.set("defense_unit_tags", self.defending_units.copy())
 
     # ========== 상태 조회 ==========
 

@@ -241,3 +241,20 @@ def test_missing_or_malformed_benchmark_metadata_has_no_traceback(tmp_path, repo
     assert main(args + ["--benchmark", str(write_report(tmp_path, report))]) == 1
     assert "old status" in readme.read_text()
     assert not output.exists()
+
+
+def test_no_minimum_is_not_a_win_rate_pass(tmp_path):
+    args, readme, _ = publish_args(tmp_path)
+    report = real_report()
+    report.update(
+        total_games=1,
+        completed_games=1,
+        wins=0,
+        ties=0,
+        win_rate=0,
+        min_win_rate=None,
+        games=[report["games"][1]],
+    )
+    assert main(args + ["--benchmark", str(write_report(tmp_path, report))]) == 0
+    assert "경기 실행 완료 · 승률 기준 미설정" in readme.read_text()
+    assert "기준 통과" not in readme.read_text()

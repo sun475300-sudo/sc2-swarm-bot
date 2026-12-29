@@ -281,8 +281,7 @@ class GameStateBlackboard:
         self.state["is_rush_detected"] = is_rushing
         self.state["threat_level"] = int(level)
 
-        if threat_position:
-            self.threat.threat_position = threat_position
+        self.threat.threat_position = threat_position
 
         # 위협 감지 시간 기록
         if level >= ThreatLevel.MEDIUM and self.threat.detected_at == 0.0:
@@ -408,7 +407,14 @@ class GameStateBlackboard:
         if priority is None:
             priority = self.get_authority_priority(requester)
 
-        # 중복 요청 체크
+        # 우선순위가 바뀐 요청도 한 번만 처리한다.
+        for level, requests in self.production_queue.items():
+            if level != priority:
+                requests[:] = [
+                    item
+                    for item in requests
+                    if item[0] != unit_type or item[2] != requester
+                ]
         queue = self.production_queue[priority]
         for i, (utype, _, req) in enumerate(queue):
             if utype == unit_type and req == requester:
@@ -419,17 +425,18 @@ class GameStateBlackboard:
         # 새 요청 추가
         self.production_queue[priority].append((unit_type, count, requester))
 
-    def get_next_production(self) -> Optional[tuple]:
+    def get_next_production(self, *, include_priority: bool = False) -> Optional[tuple]:
         """
         다음 생산 요청 가져오기 (우선순위 순)
 
         Returns:
-            (unit_type, count, requester) 또는 None
+            (unit_type, count, requester) 또는 None. 재시도 시에는 우선순위도 반환한다.
         """
         for priority in sorted(self.production_queue.keys()):
             queue = self.production_queue[priority]
             if queue:
-                return queue.pop(0)
+                request = queue.pop(0)
+                return (*request, priority) if include_priority else request
         return None
 
     def clear_production_requests(self, requester: Optional[str] = None):

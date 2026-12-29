@@ -31,8 +31,10 @@ from typing import Any, Dict, List, Optional
 from blackboard import Blackboard
 from bot_step_integration import BotStepIntegrator
 from difficulty_progression import DifficultyProgression
+from game_config import GameConfig
 from personality_module import PersonalityMode, PersonalityModule
 
+from utils.game_result import normalize_result, outcome_label
 from utils.logger import setup_logger
 
 
@@ -56,6 +58,7 @@ class WickedZergBotProImpl(BotAI):
         """Initialize WickedZergBotPro."""
         super().__init__()
         self.train_mode = train_mode
+        self.atlas_opening = None
         self.instance_id = instance_id
         self.personality_type = (
             personality  # Store the requested personality type (string)
@@ -126,6 +129,7 @@ class WickedZergBotProImpl(BotAI):
 
         self.logger = setup_logger("WickedZergBot")
         self.logger.info("on_start: Initializing all managers...")
+        self._starting_base_tags = {base.tag for base in self.townhalls.ready}
 
         # === 0. Blackboard (Central State) ===
         # Already initialized in __init__, but logging here
@@ -325,16 +329,17 @@ class WickedZergBotProImpl(BotAI):
             self.logger.info(f"[SITUATIONAL_AWARENESS] Initialization failed: {e}")
             traceback.print_exc()
 
+        if (
+            GameConfig.USE_ATLAS_OPENING
+            and not self.train_mode
+            and self.production_controller
+        ):
+            from strategy.atlas_opening import AtlasOpening
+
+            self.atlas_opening = AtlasOpening(self)
+
         # === Step integrator initialization ===
         self._step_integrator = BotStepIntegrator(self)
-
-        # === Curriculum Manager (reused across on_end calls) ===
-        try:
-            from local_training.curriculum_manager import CurriculumManager
-
-            self.curriculum = CurriculumManager()
-        except ImportError:
-            self.curriculum = None
 
         # *** 학습된 데이터 적용 (모든 매니저 초기화 완료 후) ***
         try:
@@ -459,7 +464,8 @@ class WickedZergBotProImpl(BotAI):
 
         # 전략 선택 (한 번만 실행)
         if (
-            self.aggressive_strategies
+            not self.atlas_opening
+            and self.aggressive_strategies
             and not self.aggressive_strategies._strategy_decided
         ):
             enemy_race = str(getattr(self, "enemy_race", "Unknown"))
@@ -492,21 +498,31 @@ class WickedZergBotProImpl(BotAI):
         # Personality module is called in bot_step_integration.py; do not call here.
 
     async def on_end(self, game_result):
-        """
-        Called when the game ends.
-        Handles result logging, reward calculation, and curriculum updates.
-        """
+        try:
+            await self._finish_game(normalize_result(game_result))
+            await super().on_end(game_result)
+        finally:
+            self._reset_all_managers()
+
+    async def _finish_game(self, game_result):
         self.logger.info(f"Game ended with result: {game_result}")
 
+        self._finalize_scores(game_result)
+        await self._finish_personality_and_intel(game_result)
+        self._record_opponent_result(game_result)
+        if self.train_mode:
+            self._finish_training(game_result)
+            if game_result in ("Victory", "Defeat"):
+                self._record_curriculum_result(game_result)
+            if getattr(self, "game_analytics", None):
+                self._record_analytics(game_result)
+        self._save_game_logs(game_result)
+
+    def _finalize_scores(self, game_result):
         # * Scoring System: 게임 종료 점수 계산 *
         if self.scoring_system:
             try:
-                result_str = str(game_result).upper()
-                result_key = (
-                    "win"
-                    if ("VICTORY" in result_str or "WIN" in result_str)
-                    else "loss"
-                )
+                result_key = outcome_label(game_result)
                 score_report = self.scoring_system.on_game_end(result_key)
                 logger.info(f"\n{self.scoring_system.get_summary()}")
                 self.logger.info(
@@ -527,24 +543,27 @@ class WickedZergBotProImpl(BotAI):
             except Exception:
                 pass
 
-        # * NEW: Personality Module - Send GG message
-        if hasattr(self, "personality") and self.personality:
-            result_str = str(game_result).upper()
-            if "VICTORY" in result_str or "WIN" in result_str:
+    async def _finish_personality_and_intel(self, game_result):
+        try:
+            if self.personality and game_result == "Victory":
                 await self.personality.on_victory()
-            elif "DEFEAT" in result_str or "LOSS" in result_str:
+            elif self.personality and game_result == "Defeat":
                 await self.personality.on_defeat()
+        except Exception as exc:
+            self.logger.warning(f"Personality on_end error: {exc}")
 
-        # * NEW: Save intel data for next game
         if self.intel:
-            self.intel.save_data()
+            try:
+                self.intel.save_data()
+            except Exception as exc:
+                self.logger.warning(f"Intel save error: {exc}")
 
+    def _record_opponent_result(self, game_result):
         # *** Opponent Modeling - Save game data for learning ***
         if hasattr(self, "opponent_modeling") and self.opponent_modeling:
             try:
-                result_str = str(game_result).upper()
-                won = "VICTORY" in result_str or "WIN" in result_str
-                lost = "DEFEAT" in result_str or "LOSS" in result_str
+                won = game_result == "Victory"
+                lost = game_result == "Defeat"
 
                 # Record game outcome
                 self.opponent_modeling.on_game_end(won, lost)
@@ -571,136 +590,121 @@ class WickedZergBotProImpl(BotAI):
                 self.logger.warning(f"OpponentModeling on_end error: {e}")
                 traceback.print_exc()
 
-        # Performance Optimizer cleanup
-        # if self.performance_optimizer:
-        #     self.performance_optimizer.on_end(game_result)  # Method doesn't exist
+    def _finish_training(self, game_result):
+        try:
+            # *** NEW: Analyze victory/defeat conditions for detailed reward ***
+            game_won = game_result == "Victory"
+            game_lost = game_result == "Defeat"
 
-        await super().on_end(game_result)
+            # Default rewards
+            game_outcome_reward = 0.0
 
-        # Training mode: Calculate final reward and save model
-        if self.train_mode:
-            try:
-                # *** NEW: Analyze victory/defeat conditions for detailed reward ***
-                result_str = str(game_result).upper()
-                game_won = "VICTORY" in result_str or "WIN" in result_str
-                game_lost = "DEFEAT" in result_str or "LOSS" in result_str
-
-                # Default rewards
-                game_outcome_reward = 0.0
-
-                # Use VictoryConditionsLearner for detailed analysis
-                if hasattr(self, "_victory_learner") and self._victory_learner:
-                    if game_won:
-                        conditions, reward = self._victory_learner.analyze_game_result(
-                            self, "Victory"
-                        )
-                        game_outcome_reward = reward
-                        logger.info(
-                            f"\n[VICTORY] Conditions met: {', '.join(conditions)}"
-                        )
-                        self.logger.info(f"[VICTORY] Total reward: {reward:.1f}")
-                    elif game_lost:
-                        conditions, penalty = self._victory_learner.analyze_game_result(
-                            self, "Defeat"
-                        )
-                        game_outcome_reward = penalty
-                        logger.info(f"\n[DEFEAT] Conditions: {', '.join(conditions)}")
-                        self.logger.info(f"[DEFEAT] Total penalty: {penalty:.1f}")
-
-                    # 통계 출력 (10게임마다)
-                    total_games = len(self._victory_learner.victory_patterns) + len(
-                        self._victory_learner.defeat_patterns
+            # Use VictoryConditionsLearner for detailed analysis
+            if hasattr(self, "_victory_learner") and self._victory_learner:
+                if game_won:
+                    conditions, reward = self._victory_learner.analyze_game_result(
+                        self, "Victory"
                     )
-                    if total_games % 10 == 0 and total_games > 0:
-                        self._victory_learner.print_analysis()
+                    game_outcome_reward = reward
+                    logger.info(f"\n[VICTORY] Conditions met: {', '.join(conditions)}")
+                    self.logger.info(f"[VICTORY] Total reward: {reward:.1f}")
+                elif game_lost:
+                    conditions, penalty = self._victory_learner.analyze_game_result(
+                        self, "Defeat"
+                    )
+                    game_outcome_reward = penalty
+                    logger.info(f"\n[DEFEAT] Conditions: {', '.join(conditions)}")
+                    self.logger.info(f"[DEFEAT] Total penalty: {penalty:.1f}")
+
+                # 통계 출력 (10게임마다)
+                total_games = len(self._victory_learner.victory_patterns) + len(
+                    self._victory_learner.defeat_patterns
+                )
+                if total_games % 10 == 0 and total_games > 0:
+                    self._victory_learner.print_analysis()
+            else:
+                # Fallback: Simple reward
+                if game_won:
+                    game_outcome_reward = 10.0
+                elif game_lost:
+                    game_outcome_reward = -5.0
+
+            # CRITICAL FIX: Initialize parameters_updated counter
+            self.parameters_updated = 0
+
+            # *** Adaptive Learning Rate Update (최우선) ***
+            if (game_won or game_lost) and getattr(self, "adaptive_lr", None):
+                new_lr = self.adaptive_lr.update(game_won)
+
+                # 학습률이 조정되었으면 RL Agent에 적용
+                if new_lr and hasattr(self, "rl_agent") and self.rl_agent:
+                    self.rl_agent.learning_rate = new_lr
+                    self.logger.info(
+                        f"[ADAPTIVE_LR] [OK] RL Agent 학습률 업데이트: {new_lr:.6f}"
+                    )
+
+                # 10게임마다 통계 출력
+                if self.adaptive_lr.total_games % 10 == 0:
+                    self.logger.info(self.adaptive_lr.get_summary())
+
+            # RL agent: end episode and perform learning (CRITICAL!)
+            if hasattr(self, "rl_agent") and self.rl_agent:
+                # End episode triggers backpropagation and weight update
+                # (경험 데이터는 end_episode 내부에서 자동 저장)
+                training_stats = self.rl_agent.end_episode(
+                    final_reward=game_outcome_reward, save_experience=True
+                )
+
+                # Check if learning occurred (steps > 0 means rewards were collected)
+                if training_stats.get("steps", 0) > 0:
+                    self.parameters_updated = 1  # Mark that learning occurred
+                    self.logger.info(f"[TRAINING] [OK] Neural network updated!")
+                    self.logger.info(
+                        f"Loss: {training_stats.get('loss', 0):.4f}, Avg Reward: {training_stats.get('avg_reward', 0):.3f}"
+                    )
+                    self.logger.info(
+                        f"Steps: {training_stats.get('steps', 0)}, ε={training_stats.get('epsilon', 0):.3f}, LR={training_stats.get('learning_rate', 0):.6f}"
+                    )
                 else:
-                    # Fallback: Simple reward
-                    if game_won:
-                        game_outcome_reward = 10.0
-                    elif game_lost:
-                        game_outcome_reward = -5.0
-
-                # CRITICAL FIX: Initialize parameters_updated counter
-                self.parameters_updated = 0
-
-                # *** Adaptive Learning Rate Update (최우선) ***
-                if hasattr(self, "adaptive_lr") and self.adaptive_lr:
-                    new_lr = self.adaptive_lr.update(game_won)
-
-                    # 학습률이 조정되었으면 RL Agent에 적용
-                    if new_lr and hasattr(self, "rl_agent") and self.rl_agent:
-                        self.rl_agent.learning_rate = new_lr
-                        self.logger.info(
-                            f"[ADAPTIVE_LR] [OK] RL Agent 학습률 업데이트: {new_lr:.6f}"
-                        )
-
-                    # 10게임마다 통계 출력
-                    if self.adaptive_lr.total_games % 10 == 0:
-                        self.logger.info(self.adaptive_lr.get_summary())
-
-                # RL agent: end episode and perform learning (CRITICAL!)
-                if hasattr(self, "rl_agent") and self.rl_agent:
-                    # End episode triggers backpropagation and weight update
-                    # (경험 데이터는 end_episode 내부에서 자동 저장)
-                    training_stats = self.rl_agent.end_episode(
-                        final_reward=game_outcome_reward, save_experience=True
+                    self.logger.info(
+                        f"[TRAINING] No learning this episode (no rewards collected)"
                     )
 
-                    # Check if learning occurred (steps > 0 means rewards were collected)
-                    if training_stats.get("steps", 0) > 0:
-                        self.parameters_updated = 1  # Mark that learning occurred
-                        self.logger.info(f"[TRAINING] [OK] Neural network updated!")
+                # 모델 검증 (게임 결과 기록)
+                game_time = getattr(self, "time", 0)
+                self.rl_agent.validate(game_won, game_time)
+
+                # 배포 가능 여부 확인 (10 게임마다)
+                if self.rl_agent.episode_count % 10 == 0:
+                    ready, reason = self.rl_agent.is_ready_for_deployment()
+                    if ready:
                         self.logger.info(
-                            f"Loss: {training_stats.get('loss', 0):.4f}, Avg Reward: {training_stats.get('avg_reward', 0):.3f}"
-                        )
-                        self.logger.info(
-                            f"Steps: {training_stats.get('steps', 0)}, ε={training_stats.get('epsilon', 0):.3f}, LR={training_stats.get('learning_rate', 0):.6f}"
+                            f"[RL_AGENT] [*] MODEL READY FOR DEPLOYMENT [*]"
                         )
                     else:
-                        self.logger.info(
-                            f"[TRAINING] No learning this episode (no rewards collected)"
-                        )
+                        self.logger.info(f"[RL_AGENT] Training progress: {reason}")
 
-                    # 모델 검증 (게임 결과 기록)
-                    game_time = getattr(self, "time", 0)
-                    self.rl_agent.validate(game_won, game_time)
+                # Save model
+                if hasattr(self.rl_agent, "save_model"):
+                    # 시작할 때 읽은 파일에 저장한다(실행 위치와 무관).
+                    self.rl_agent.save_model()
 
-                    # 배포 가능 여부 확인 (10 게임마다)
-                    if self.rl_agent.episode_count % 10 == 0:
-                        ready, reason = self.rl_agent.is_ready_for_deployment()
-                        if ready:
-                            self.logger.info(
-                                f"[RL_AGENT] [*] MODEL READY FOR DEPLOYMENT [*]"
-                            )
-                        else:
-                            self.logger.info(f"[RL_AGENT] Training progress: {reason}")
+            # Reset reward system
+            if hasattr(self, "_reward_system"):
+                self._reward_system.reset()
 
-                    # Save model
-                    if hasattr(self.rl_agent, "save_model"):
-                        # 시작할 때 읽은 파일에 저장한다(실행 위치와 무관).
-                        self.rl_agent.save_model()
+        except Exception as e:
+            self.logger.info(f"[WARNING] Training end logic error: {e}")
+            traceback.print_exc()
 
-                # Reset reward system
-                if hasattr(self, "_reward_system"):
-                    self._reward_system.reset()
-
-            except Exception as e:
-                self.logger.info(f"[WARNING] Training end logic error: {e}")
-                traceback.print_exc()
-
-        # *** 게임 간 매니저 상태 초기화 (훈련 에피소드 안정성) ***
-        self._reset_all_managers()
-
-        # *** 커리큘럼 매니저: 승리/패배 기록 (종족별 추적 포함) ***
+    def _record_curriculum_result(self, game_result):
         try:
-            # Bug fix #2: Reuse self.curriculum instead of creating new instance each game
             curriculum = getattr(self, "curriculum", None)
             if curriculum is None:
                 from local_training.curriculum_manager import CurriculumManager
 
                 curriculum = CurriculumManager()
                 self.curriculum = curriculum
-            result_str = str(game_result).upper()
 
             # * 상대 종족 감지 *
             opponent_race = None
@@ -726,13 +730,13 @@ class WickedZergBotProImpl(BotAI):
             if opponent_race:
                 self.logger.info(f"[RACE] 상대 종족: {opponent_race}")
 
-            if "VICTORY" in result_str or "WIN" in result_str:
+            if game_result == "Victory":
                 promoted = curriculum.record_win(opponent_race)
                 if promoted:
                     self.logger.info(
                         "[CURRICULUM] [*][*][*] 다음 단계로 승격! [*][*][*]"
                     )
-            elif "DEFEAT" in result_str or "LOSS" in result_str:
+            elif game_result == "Defeat":
                 demoted = curriculum.record_loss(opponent_race)
                 if demoted:
                     self.logger.info("[CURRICULUM] 난이도 하향 - 연습 더 필요")
@@ -751,107 +755,92 @@ class WickedZergBotProImpl(BotAI):
         except Exception as e:
             self.logger.info(f"[WARNING] Curriculum manager error: {e}")
 
-        # *** Game Analytics - 게임 결과 상세 분석 ***
-        if hasattr(self, "game_analytics") and self.game_analytics and self.train_mode:
-            try:
-                # 추가 통계 수집
-                additional_stats = {
-                    "worker_count": (
-                        self.workers.amount if hasattr(self, "workers") else 0
-                    ),
-                    "army_count": self.units.amount if hasattr(self, "units") else 0,
-                    "base_count": (
-                        self.townhalls.amount if hasattr(self, "townhalls") else 0
-                    ),
-                    "pool_timing": getattr(self, "pool_timing", 0),
-                    "first_expand_timing": getattr(self, "first_expand_timing", 0),
-                    "minerals": self.minerals if hasattr(self, "minerals") else 0,
-                    "vespene": self.vespene if hasattr(self, "vespene") else 0,
-                }
+    def _record_analytics(self, game_result):
+        map_name = getattr(getattr(self, "game_info", None), "map_name", "Unknown")
+        try:
+            # 추가 통계 수집
+            additional_stats = {
+                "worker_count": (
+                    self.workers.amount if hasattr(self, "workers") else 0
+                ),
+                "army_count": self.units.amount if hasattr(self, "units") else 0,
+                "base_count": (
+                    self.townhalls.amount if hasattr(self, "townhalls") else 0
+                ),
+                "pool_timing": getattr(self, "pool_timing", 0),
+                "first_expand_timing": getattr(self, "first_expand_timing", 0),
+                "minerals": self.minerals if hasattr(self, "minerals") else 0,
+                "vespene": self.vespene if hasattr(self, "vespene") else 0,
+            }
 
-                # 실제 난이도 가져오기
-                difficulty_str = "Easy"  # 기본값
-                if hasattr(self, "current_difficulty") and self.current_difficulty:
-                    difficulty_str = self.current_difficulty.name
+            # 실제 난이도 가져오기
+            difficulty_str = "Easy"  # 기본값
+            if hasattr(self, "current_difficulty") and self.current_difficulty:
+                difficulty_str = self.current_difficulty.name
 
-                # 게임 분석 기록
-                self.game_analytics.record_game(
-                    game_id=getattr(self, "game_count", 0),
-                    map_name=(
-                        str(getattr(self, "game_info", {}).get("map_name", "Unknown"))
-                        if hasattr(self, "game_info")
-                        else "Unknown"
-                    ),
-                    opponent_race=str(getattr(self, "enemy_race", "Unknown")).replace(
-                        "Race.", ""
-                    ),
-                    difficulty=difficulty_str,
-                    result=str(game_result),
-                    game_time=(
-                        getattr(self, "time", 0.0) if hasattr(self, "time") else 0.0
-                    ),
-                    additional_stats=additional_stats,
-                )
+            # 게임 분석 기록
+            self.game_analytics.record_game(
+                game_id=getattr(self, "game_count", 0),
+                map_name=map_name,
+                opponent_race=str(getattr(self, "enemy_race", "Unknown")).replace(
+                    "Race.", ""
+                ),
+                difficulty=difficulty_str,
+                result=str(game_result),
+                game_time=(
+                    getattr(self, "time", 0.0) if hasattr(self, "time") else 0.0
+                ),
+                additional_stats=additional_stats,
+            )
 
-                # 난이도 진행도 시스템에도 기록
-                if (
-                    hasattr(self, "difficulty_progression")
-                    and self.difficulty_progression
-                ):
-                    try:
-                        map_name = (
-                            str(
-                                getattr(self, "game_info", {}).get(
-                                    "map_name", "Unknown"
-                                )
-                            )
-                            if hasattr(self, "game_info")
-                            else "Unknown"
+            # 난이도 진행도 시스템에도 기록
+            if hasattr(self, "difficulty_progression") and self.difficulty_progression:
+                try:
+                    opponent_race = getattr(self, "enemy_race", None)
+                    won = game_result == "Victory"
+
+                    if (
+                        game_result in ("Victory", "Defeat")
+                        and opponent_race
+                        and hasattr(self, "current_difficulty")
+                        and self.current_difficulty
+                    ):
+                        self.difficulty_progression.record_game(
+                            map_name=map_name,
+                            opponent_race=opponent_race,
+                            difficulty=self.current_difficulty,
+                            won=won,
                         )
-                        opponent_race = getattr(self, "enemy_race", None)
-                        won = str(game_result) == "Victory"
-
-                        if (
-                            opponent_race
-                            and hasattr(self, "current_difficulty")
-                            and self.current_difficulty
-                        ):
-                            self.difficulty_progression.record_game(
-                                map_name=map_name,
-                                opponent_race=opponent_race,
-                                difficulty=self.current_difficulty,
-                                won=won,
-                            )
-                            self.logger.info(
-                                f"[DIFFICULTY] Recorded: {map_name} vs {opponent_race.name} ({self.current_difficulty.name}): {'WIN' if won else 'LOSS'}"
-                            )
-                    except Exception as e:
                         self.logger.info(
-                            f"[DIFFICULTY] Error recording to progression system: {e}"
+                            f"[DIFFICULTY] Recorded: {map_name} vs {opponent_race.name} ({self.current_difficulty.name}): {'WIN' if won else 'LOSS'}"
                         )
-
-                # 10게임마다 통계 요약 출력
-                if self.game_analytics.total_games % 10 == 0:
-                    self.logger.info(self.game_analytics.get_summary())
-
-                # 종족별 조언 (20게임마다)
-                if self.game_analytics.total_games % 20 == 0:
-                    opponent_race = str(getattr(self, "enemy_race", "Unknown")).replace(
-                        "Race.", ""
+                except Exception as e:
+                    self.logger.info(
+                        f"[DIFFICULTY] Error recording to progression system: {e}"
                     )
-                    advice = self.game_analytics.get_race_specific_advice(opponent_race)
-                    if advice:
-                        self.logger.info(advice)
 
-            except Exception as e:
-                self.logger.info(f"[WARNING] Game analytics error: {e}")
+            # 10게임마다 통계 요약 출력
+            if self.game_analytics.total_games % 10 == 0:
+                self.logger.info(self.game_analytics.get_summary())
 
+            # 종족별 조언 (20게임마다)
+            if self.game_analytics.total_games % 20 == 0:
+                opponent_race = str(getattr(self, "enemy_race", "Unknown")).replace(
+                    "Race.", ""
+                )
+                advice = self.game_analytics.get_race_specific_advice(opponent_race)
+                if advice:
+                    self.logger.info(advice)
+
+        except Exception as e:
+            self.logger.info(f"[WARNING] Game analytics error: {e}")
+
+    def _save_game_logs(self, game_result):
         # *** Phase 22: Game Result Reporter - 경기 결과 자동 보고서 ***
         try:
             # GameDataLogger 종료 처리
             if hasattr(self, "game_data_logger") and self.game_data_logger:
-                result_str = str(game_result)
-                self.game_data_logger.finalize_game(result_str)
+                self.game_data_logger.finalize_game(game_result)
 
                 # GameResultReporter로 보고서 생성
                 if hasattr(self, "game_result_reporter") and self.game_result_reporter:
@@ -904,13 +893,7 @@ class WickedZergBotProImpl(BotAI):
     # =========================================================================
     def _save_structured_game_result(self, game_result) -> None:
         """Save a structured game result dict to logs/game_results.json."""
-        result_str = str(game_result).upper()
-        if "VICTORY" in result_str or "WIN" in result_str:
-            result_label = "win"
-        elif "DEFEAT" in result_str or "LOSS" in result_str:
-            result_label = "loss"
-        else:
-            result_label = "unknown"
+        result_label = outcome_label(game_result)
 
         # Gather opponent race
         opp_race = "Unknown"
@@ -1026,12 +1009,7 @@ class WickedZergBotProImpl(BotAI):
             if not recent_replay:
                 return
 
-            # Build destination path
-            result_str = str(game_result).upper()
-            result_label = (
-                "win" if ("VICTORY" in result_str or "WIN" in result_str) else "loss"
-            )
-
+            result_label = outcome_label(game_result)
             opp_race = "Unknown"
             try:
                 if hasattr(self, "enemy_race") and self.enemy_race:
@@ -1088,7 +1066,8 @@ class WickedZergBotProImpl(BotAI):
 
         for structure in self.structures:
             try:
-                if structure.tag in self._tracked_structure_tags:
+                key = (structure.tag, structure.type_id)
+                if key in self._tracked_structure_tags:
                     continue
                 if not structure.is_ready:
                     continue
@@ -1096,7 +1075,7 @@ class WickedZergBotProImpl(BotAI):
                 struct_name = structure.type_id.name.upper()
 
                 if struct_name in key_structures:
-                    self._tracked_structure_tags.add(structure.tag)
+                    self._tracked_structure_tags.add(key)
                     self._build_order_log.append(
                         {
                             "structure": struct_name,
@@ -1110,7 +1089,9 @@ class WickedZergBotProImpl(BotAI):
                     )
 
                     # Track expansions
-                    if struct_name == "HATCHERY":
+                    if struct_name == "HATCHERY" and structure.tag not in getattr(
+                        self, "_starting_base_tags", set()
+                    ):
                         self._expansions_built = (
                             getattr(self, "_expansions_built", 0) + 1
                         )
@@ -1311,6 +1292,12 @@ class WickedZergBotProImpl(BotAI):
         # * 게임별 로그/통계 리스트 초기화 (#12)
         self._units_lost = []
         self._build_order_log = []
+        self._workers_created = 0
+        self._expansions_built = 0
+        self._known_unit_tags = {}
+        self._tracked_structure_tags.clear()
+        self.atlas_opening = None
+        self.blackboard.clear_production_requests()
 
         # DataCacheManager 초기화
         if hasattr(self, "data_cache") and self.data_cache:

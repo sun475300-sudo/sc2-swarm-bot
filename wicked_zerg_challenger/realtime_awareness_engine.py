@@ -126,7 +126,9 @@ class RealtimeAwarenessEngine:
             self.active_overrides = self._generate_overrides(game_time)
 
             # Step 4: 직접 행동 실행
-            self._execute_emergency_actions(game_time)
+            opening = getattr(self.bot, "atlas_opening", None)
+            if not opening or opening.active is not True:
+                self._execute_emergency_actions(game_time)
 
             # Step 5: 로깅
             if self.active_problems and iteration % 100 == 0:

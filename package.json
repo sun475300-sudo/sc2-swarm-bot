@@ -1,0 +1,7 @@
+{
+  "name": "wicked-zerg-challenger",
+  "private": true,
+  "scripts": {
+    "test": "python -m pytest --timeout=120"
+  }
+}

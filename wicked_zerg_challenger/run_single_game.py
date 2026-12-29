@@ -7,12 +7,11 @@ Run a single game for testing.
 import argparse
 import logging
 import os
-import subprocess
 import sys
 import time
 
 from sc2 import maps
-from sc2.data import Difficulty, Race
+from sc2.data import Difficulty, Race, Result
 from sc2.main import run_game
 from sc2.player import Bot, Computer
 from wicked_zerg_bot_pro_impl import WickedZergBotProImpl as WickedZergBotPro
@@ -108,21 +107,6 @@ def _parse_difficulty(name: str):
     return Difficulty.Easy
 
 
-def _cleanup_sc2_processes():
-    """Best-effort cleanup for stale SC2 processes before websocket connect."""
-    if sys.platform != "win32":
-        return
-    for exe in ("SC2_x64.exe", "SC2.exe"):
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/IM", exe],
-                capture_output=True,
-                timeout=3,
-            )
-        except Exception:
-            pass
-
-
 def main():
     """Run a single test game."""
     _configure_logging()
@@ -152,17 +136,18 @@ def main():
     # Retry once for transient websocket startup failures.
     last_error = None
     for attempt in range(1, 3):
-        _cleanup_sc2_processes()
         bot = Bot(Race.Zerg, WickedZergBotPro(train_mode=False))
         try:
-            run_game(
+            result = run_game(
                 map_instance,
                 [bot, Computer(opponent_race, difficulty)],
                 realtime=False,  # False = faster simulation mode
                 game_time_limit=args.time_limit,
             )
             logger.info("\n[GAME FINISHED]")
-            _cleanup_sc2_processes()
+            if result not in (Result.Victory, Result.Defeat, Result.Tie):
+                logger.error(f"[GAME FAILED] Unexpected result: {result}")
+                return 1
             return 0
         except Exception as e:
             last_error = e

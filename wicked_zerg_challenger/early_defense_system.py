@@ -124,6 +124,12 @@ class EarlyDefenseSystem:
             await self._detect_early_threats()
             self.last_enemy_check = self.bot.time
 
+        opening = getattr(self.bot, "atlas_opening", None)
+        if opening and opening.active is True:
+            if not self.proxy_response_active and not opening.should_exit():
+                return
+            opening.active = False
+
         # 2. Priority Spawning Pool construction (After 12 drones)
         if not self.pool_started and self.bot.supply_used >= 12:
             await self._build_early_pool()

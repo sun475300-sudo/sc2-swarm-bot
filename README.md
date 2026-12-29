@@ -32,6 +32,14 @@
 
 현재 버전의 승률은 아직 재지 않았습니다. 이전 버전의 경기 기록과 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 
+### AI Arena와 기본 운영
+
+일반 경기와 대회에서는 [2026 시즌 2](https://aiarena.net/competitions/38/)의 [Atlas 공개 리플레이](https://aiarena.net/competitions/stats/3007/results) 48경기에서 관찰한 초반 운영을 적용합니다. 앞마당을 먼저 확보하고 추출장과 산란못을 거쳐 세 번째 부화장을 짓습니다. 저그전에서는 초반 저글링 비중을 높이며, 테란전에서는 바퀴 소굴을 추가합니다.
+
+[관찰값과 적용 범위](docs/ATLAS.md)에서 경기 번호와 종족별 기준을 볼 수 있습니다. `game_config.py`의 `GameConfig.USE_ATLAS_OPENING`을 `False`로 설정하면 기존 오프닝을 사용합니다. `train_mode=True`에서는 기존 학습 전략을 유지합니다.
+
+[기존 봇 통계](https://aiarena.net/competitions/stats/3116/overview/winsbytime)와 이번 변경의 검증 결과는 별도로 관리합니다.
+
 ## 시작하기
 
 준비물은 [Git](https://git-scm.com/downloads)과 [Python 3.11](https://www.python.org/downloads/)입니다. **게임이 없어도 3번까지 할 수 있습니다.**
@@ -66,6 +74,8 @@ python -m pip install -r requirements-dev.txt
 ```bash
 python -m pytest
 ```
+
+pnpm을 설치했다면 저장소 루트에서 `pnpm test`로도 두 테스트 폴더를 검사할 수 있습니다.
 
 마지막 줄에 `passed`만 보이고 `failed`가 없으면 정상입니다.
 
@@ -104,6 +114,8 @@ python create_arena_package.py --output-dir dist --name WickedZergBotPro_Arena.z
 ```
 
 `dist` 폴더에 AI Arena에 올릴 ZIP 파일이 생깁니다. 대회 서버에 실제로 접속되는지는 아직 확인하지 못했습니다.
+
+패키지에는 `run.py`, `ladderbots.json`, `requirements.txt`와 [허용 목록](arena_sources.txt)에 있는 봇 모듈과 설정만 포함됩니다. 새 실행 모듈은 `wicked_zerg_challenger/` 기준 상대 경로로 목록에 추가하세요.
 
 ## 폴더 안내
 

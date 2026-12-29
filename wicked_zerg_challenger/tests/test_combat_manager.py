@@ -626,9 +626,14 @@ class TestCombatManager(unittest.TestCase):
 
         self.bot.units = mock_units
 
-        result = self.manager._get_army_supply()
-        # Should count army units (implementation may vary)
-        self.assertGreaterEqual(result, 0)
+        self.assertEqual(self.manager._get_army_supply(), 2.5)
+        for frame, (units, expected) in enumerate(
+            (([mock_zergling] * 30, 15), ([mock_roach] * 15, 30))
+        ):
+            self.bot.state.game_loop = frame
+            mock_units.filter.return_value = units
+            mock_units.__iter__.return_value = iter(units)
+            self.assertEqual(self.manager._get_army_supply(), expected)
 
 
 if __name__ == "__main__":

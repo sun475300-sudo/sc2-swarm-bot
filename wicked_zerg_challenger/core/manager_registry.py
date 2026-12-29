@@ -9,6 +9,10 @@ Manager Registry - 모든 매니저 설정 중앙 관리
 from core.manager_factory import ManagerConfig, ManagerPriority
 
 
+def _connect_blackboard(bot, manager):
+    manager.blackboard = bot.blackboard
+
+
 def get_all_manager_configs():
     """
     모든 매니저 설정 반환
@@ -62,9 +66,7 @@ def get_all_manager_configs():
             attribute_name="building_manager",
             priority=ManagerPriority.HIGH,
             dependencies=["blackboard"],
-            post_init=lambda bot, manager: setattr(
-                manager, "blackboard", getattr(bot, "blackboard", None)
-            ),
+            post_init=_connect_blackboard,
         ),
         ManagerConfig(
             name="IntelManager",
@@ -88,9 +90,7 @@ def get_all_manager_configs():
             class_name="StrategyManagerV2",
             attribute_name="strategy_manager",
             priority=ManagerPriority.HIGH,
-            post_init=lambda bot, manager: setattr(
-                manager, "blackboard", getattr(bot, "blackboard", None)
-            ),
+            dependencies=["blackboard"],
         ),
         ManagerConfig(
             name="DefenseCoordinator",
@@ -99,9 +99,7 @@ def get_all_manager_configs():
             attribute_name="defense_coordinator",
             priority=ManagerPriority.HIGH,
             dependencies=["blackboard"],
-            post_init=lambda bot, manager: setattr(
-                manager, "blackboard", getattr(bot, "blackboard", None)
-            ),
+            post_init=_connect_blackboard,
         ),
         # ========== MEDIUM PRIORITY ==========
         ManagerConfig(
@@ -288,6 +286,7 @@ def get_all_manager_configs():
             attribute_name="unit_factory",
             priority=ManagerPriority.OPTIONAL,
             dependencies=["blackboard"],
+            post_init=_connect_blackboard,
         ),
         ManagerConfig(
             name="ProductionController",
@@ -296,6 +295,7 @@ def get_all_manager_configs():
             attribute_name="production_controller",
             priority=ManagerPriority.OPTIONAL,
             dependencies=["blackboard"],
+            post_init=_connect_blackboard,
         ),
     ]
 

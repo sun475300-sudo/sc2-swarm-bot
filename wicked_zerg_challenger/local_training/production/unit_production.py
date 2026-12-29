@@ -45,10 +45,13 @@ async def safe_train(resilience, unit, unit_type, retry_count: int = 1):
                 logger.info(f"Invalid unit for training {unit_type}")
                 return False
 
-            # Create train action and execute it via bot.do()
+            issued = getattr(resilience.bot, "unit_tags_received_action", ())
+            if getattr(unit, "tag", None) in issued:
+                return False
             action = unit.train(unit_type)
-            resilience.bot.do(action)  # bot.do() is not async, just call it
-            return True
+            if isinstance(action, bool):
+                return action
+            return resilience.bot.do(action) is not False
 
         except Exception as e:
             last_error = e

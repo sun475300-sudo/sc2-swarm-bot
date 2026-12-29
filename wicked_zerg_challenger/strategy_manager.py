@@ -348,7 +348,9 @@ class StrategyManager:
 
     def __init__(self, bot, blackboard=None):  # Added blackboard
         self.bot = bot
-        self.blackboard = blackboard  # Store blackboard
+        self.blackboard = (
+            blackboard if blackboard is not None else getattr(bot, "blackboard", None)
+        )
         self.logger = get_logger("StrategyManager")
         self.knowledge_manager = KnowledgeManager()  # Initialize
 
@@ -415,7 +417,7 @@ class StrategyManager:
         )
 
         # Racial Counter Manager (extracted from this class)
-        self.counter_manager = RacialCounterManager(bot, blackboard, self.logger)
+        self.counter_manager = RacialCounterManager(bot, self.blackboard, self.logger)
 
         # 방어 건물 긴급 건설 플래그
         self.emergency_spine_requested = False

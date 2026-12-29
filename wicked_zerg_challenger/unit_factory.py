@@ -481,8 +481,10 @@ class UnitFactory:
 
                 try:
                     if prod_ctrl and hasattr(prod_ctrl, "request_unit"):
-                        prod_ctrl.request_unit(unit_type, requester="UnitFactory")
-                    elif hasattr(self.bot, "production") and self.bot.production:
+                        if prod_ctrl.request_unit(unit_type, requester="UnitFactory"):
+                            to_spend += 1
+                            continue
+                    if getattr(self.bot, "production", None):
                         await self.bot.production._safe_train(larva_unit, unit_type)
                     else:
                         self.bot.do(larva_unit.train(unit_type))
