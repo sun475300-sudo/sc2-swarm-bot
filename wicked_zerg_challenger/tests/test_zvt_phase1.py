@@ -198,19 +198,21 @@ class TestRavagerResponse(unittest.IsolatedAsyncioTestCase):
     async def morph(self):
         await self.manager._morph_ravagers("Terran", 4400)
 
-    async def test_first_ravager_against_visible_tank_before_five_roaches(self):
-        for tank in self.bot.enemy_units:
-            with self.subTest(tank=tank.type_id):
-                self.bot.enemy_units = [tank]
-                self.manager = UnitMorphManager(self.bot)
-                self.bot.do.reset_mock()
-                await self.morph()
-                self.bot.do.assert_called_once()
-                action = self.bot.do.call_args.args[0]
-                self.assertEqual(action[2], AbilityId.MORPHTORAVAGER_RAVAGER)
-                self.assertEqual(self.manager.last_ravager_morph, self.bot.time)
-                await self.morph()
-                self.bot.do.assert_called_once()
+    async def _check_first_ravager(self, tank):
+        self.bot.enemy_units = [tank]
+        await self.morph()
+        self.bot.do.assert_called_once()
+        action = self.bot.do.call_args.args[0]
+        self.assertEqual(action[2], AbilityId.MORPHTORAVAGER_RAVAGER)
+        self.assertEqual(self.manager.last_ravager_morph, self.bot.time)
+        await self.morph()
+        self.bot.do.assert_called_once()
+
+    async def test_first_ravager_against_tank_before_five_roaches(self):
+        await self._check_first_ravager(self.bot.enemy_units[0])
+
+    async def test_first_ravager_against_sieged_tank_before_five_roaches(self):
+        await self._check_first_ravager(self.bot.enemy_units[1])
 
     async def test_small_group_waits_without_confirmed_tank(self):
         self.bot.enemy_units[0].is_visible = False
@@ -218,12 +220,15 @@ class TestRavagerResponse(unittest.IsolatedAsyncioTestCase):
         await self.morph()
         self.bot.do.assert_not_called()
 
-    async def test_existing_ravager_or_cocoon_covers_first_morph(self):
-        for kind in (UnitTypeId.RAVAGER, UnitTypeId.RAVAGERCOCOON):
-            with self.subTest(kind=kind):
-                self.units = self.roaches + [FakeUnit(9, kind, Point(0, 0))]
-                await self.morph()
-                self.bot.do.assert_not_called()
+    async def test_existing_ravager_covers_first_morph(self):
+        self.units.append(FakeUnit(9, UnitTypeId.RAVAGER, Point(0, 0)))
+        await self.morph()
+        self.bot.do.assert_not_called()
+
+    async def test_cocoon_covers_first_morph(self):
+        self.units.append(FakeUnit(9, UnitTypeId.RAVAGERCOCOON, Point(0, 0)))
+        await self.morph()
+        self.bot.do.assert_not_called()
 
     async def test_retreat_and_resources_take_priority_over_morph(self):
         self.bot.combat = SimpleNamespace(retreating_tags={1, 2})
