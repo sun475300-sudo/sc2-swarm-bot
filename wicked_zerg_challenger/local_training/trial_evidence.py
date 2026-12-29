@@ -208,28 +208,30 @@ def _verify_game(plan, number, game, report):
         raise ValueError(f"Inconsistent totals in game {number}")
 
 
+def _check_retryable(folder):
+    """결과 보고 전에 저장이 실패해도 종료된 경기를 다시 뽑지 않는다."""
+    log = folder / "match.log"
+    if (folder / REPLAY).exists() or (
+        log.exists()
+        and re.search(
+            r"Result for player 1 - |Result: (WIN|LOSS|TIE)\b|\[GAME_RESULT\] Saved structured result:",
+            log.read_text(encoding="utf-8", errors="replace"),
+        )
+    ):
+        raise ValueError(f"Game ended without a verified outcome at {folder}")
+
+
 def _read_run(plan, number, folder):
     report_file = folder / "result.json"
     replay = folder / REPLAY
     if not report_file.is_file():
-        log = folder / "match.log"
-        if replay.exists() or (
-            log.exists()
-            and re.search(
-                r"Result for player 1 - |Result: (WIN|LOSS|TIE)\b|\[GAME_RESULT\] Saved structured result:",
-                log.read_text(encoding="utf-8", errors="replace"),
-            )
-        ):
-            raise ValueError(f"Game ended without a report at {folder}")
+        _check_retryable(folder)
         return None
     report = json.loads(report_file.read_text(encoding="utf-8"))
     (game,) = report["games"]
     _verify_game(plan, number, game, report)
-    if (
-        game["result"] == "error"
-        and report["status"] == "failed"
-        and not replay.exists()
-    ):
+    if game["result"] == "error" and report["status"] == "failed":
+        _check_retryable(folder)
         return None
     if (
         report["evidence"] != "real_game"

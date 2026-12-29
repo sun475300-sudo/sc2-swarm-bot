@@ -510,3 +510,36 @@ def test_dry_run_displays_new_series_schedule(capsys):
     lines = capsys.readouterr().out.strip().splitlines()
     assert lines[0] == "Medium 110000 110099"
     assert lines[-1] == "CheatInsane 180000 180099"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "INFO: Result: LOSS",
+        "INFO: Result: TIE",
+        "INFO: Result: WIN",
+        "sc2.main:_play_game:232 - Result for player 1 - Bot (Zerg): Defeat",
+        "[GAME_RESULT] Saved structured result: Defeat",
+    ],
+)
+def test_engine_error_after_game_end_cannot_reopen_the_slot(outcome, message):
+    _, folder, report, _ = outcome
+    (folder / trial.REPLAY).unlink()
+    (folder / "match.log").write_text(
+        f"{message}\nERROR: Match failed: replay not saved\n", encoding="utf-8"
+    )
+    report.update(errors=1, completed_games=0, wins=0, status="failed")
+    report["games"][0].update(result="error", won=False)
+    with pytest.raises(ValueError):
+        read(outcome)
+
+
+def test_failed_launch_is_retryable_when_log_has_no_result(outcome):
+    _, folder, report, _ = outcome
+    (folder / trial.REPLAY).unlink()
+    (folder / "match.log").write_text(
+        "ERROR: Match failed: connection lost during launch\n", encoding="utf-8"
+    )
+    report.update(errors=1, completed_games=0, wins=0, status="failed")
+    report["games"][0].update(result="error", won=False)
+    assert read(outcome) is None
