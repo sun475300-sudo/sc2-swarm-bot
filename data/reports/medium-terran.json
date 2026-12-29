@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "timestamp": "2026-12-29T01:56:02.240569+00:00",
-  "finished_at": "2026-12-29T02:01:02.016257+00:00",
+  "timestamp": "2026-12-29T02:23:53.092477+00:00",
+  "finished_at": "2026-12-29T02:26:35.232377+00:00",
   "evidence": "real_game",
   "status": "passed",
   "total_games": 1,
@@ -11,7 +11,7 @@
   "errors": 0,
   "completed_games": 1,
   "win_rate": 0.0,
-  "source_commit": "df87785ac34e7c53142fc4f9f60f4b235df0169b",
+  "source_commit": "d9640c2591a19c8e1b7646df280f04cd758b009f",
   "source_dirty": false,
   "packages": {
     "burnysc2": "7.3.0",
@@ -20,7 +20,7 @@
   },
   "min_win_rate": null,
   "gate_passed": true,
-  "total_time_minutes": 4.996,
+  "total_time_minutes": 2.702,
   "gpu": "CPU",
   "settings": {
     "opponent": "Terran",
@@ -63,7 +63,7 @@
       "replay_path": null,
       "result": "LOSS",
       "won": false,
-      "time_seconds": 299.766
+      "time_seconds": 162.131
     }
   ]
 }

@@ -11,9 +11,9 @@
 | Evidence | What it shows |
 | --- | --- |
 | [Automated checks](README.md#현재-상태) · [JSON](data/reports/readiness.json) | GitHub Actions checks the code and builds the competition package. Each result identifies the revision tested. |
-| [Terran match](docs/reports/2026-12-29-terran.md) · [Benchmark JSON](data/reports/medium-terran.json) | On 2026-12-29, [`df87785`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/df87785ac34e7c53142fc4f9f60f4b235df0169b) lost to the built-in Medium Terran AI on Abyssal Reef LE. The bot surrendered at 15:00 in game. |
+| [Terran comparison](docs/reports/2026-12-29-scout.md) · [Latest match JSON](data/reports/medium-terran.json) | Against Medium Terran on Abyssal Reef LE, the scouting fix brought the first expansion forward from 88.71 to 48.62 seconds. Both games ended in defeat. |
 
-The [roadmap](ROADMAP.md) targets a win rate of at least 90% against the built-in Medium AI and participation in [AI Arena](https://aiarena.net). One match is too small a sample to assess that target.
+The [roadmap](ROADMAP.md) targets a win rate of at least 90% against the built-in Medium AI and participation in [AI Arena](https://aiarena.net). One match per revision is too small a sample to assess that target.
 
 ## Getting started
 
