@@ -49,7 +49,9 @@ from combat.base_defense import (
 from combat.enemy_tracking import (
     find_densest_enemy_position,
     get_anti_air_threats,
+    raid_targets,
     track_enemy_expansions,
+    visible_expansion,
 )
 from combat.initialization import (
     initialize_combat_state,
@@ -649,57 +651,10 @@ class CombatManager:
             except ImportError:
                 pass
 
-        # === TASK 2.8: * EXPANSION DENIAL (확장 견제) * ===
-        # 적의 새로운 확장을 감지하면 저글링 특공대 파견
-        if (
-            not macro_lock and hasattr(self.bot, "enemy_structures") and 180 < game_time
-        ):  # 3분 이후
-            townhall_types = {
-                "NEXUS",
-                "COMMANDCENTER",
-                "COMMANDCENTERFLYING",
-                "ORBITALCOMMAND",
-                "ORBITALCOMMANDFLYING",
-                "PLANETARYFORTRESS",
-                "HATCHERY",
-                "LAIR",
-                "HIVE",
-            }
-
-            enemy_bases = [
-                s
-                for s in self.bot.enemy_structures
-                if getattr(s.type_id, "name", "").upper() in townhall_types
-            ]
-
-            # 멀리 있는 기지 찾기
-            if (
-                hasattr(self.bot, "enemy_start_locations")
-                and self.bot.enemy_start_locations
-            ):
-                enemy_start = self.bot.enemy_start_locations[0]
-
-                expansions = []
-                for base in enemy_bases:
-                    if base.distance_to(enemy_start) > 15:  # 본진에서 15거리 이상
-                        expansions.append(base)
-
-                if expansions:
-                    # 가장 가까운 확장 기지 타겟팅
-                    if hasattr(self.bot, "start_location"):
-                        target_expansion = min(
-                            expansions,
-                            key=lambda b: b.distance_to(self.bot.start_location),
-                        )
-                        # Priority 90 (매우 높음)
-                        tasks_to_execute.append(
-                            ("deny_expansion", target_expansion.position, 90)
-                        )
-
-                        if iteration % 50 == 0:
-                            self.logger.info(
-                                f"[{int(game_time)}s] [*] EXPANSION DETECTED: Sending squad! [*]"
-                            )
+        if not macro_lock and not base_threat and game_time > 180:
+            expansion = visible_expansion(self.bot)
+            if expansion is not None:
+                tasks_to_execute.append(("deny_expansion", expansion.position, 90))
 
         # === TASK 2.9: * CREEP DENIAL (점막 제거) * ===
         if self.creep_denial:
@@ -1050,82 +1005,7 @@ class CombatManager:
                         available_ground.discard(u.tag)
 
             elif task_name == "deny_expansion":
-                # * 확장 견제 및 자원/테크 차단 *
-                # 목표: 적 일꾼(자원) 및 가스통(테크) 파괴
-
-                try:
-                    from sc2.ids.unit_typeid import UnitTypeId
-                except ImportError:
-                    continue
-
-                # 1. 공격 부대 선별 (저글링 위주, 빠른 기동성)
-                squad_size = 12
-                squad = []
-
-                # 저글링 먼저 선택
-                zerglings = [
-                    u
-                    for u in ground_army
-                    if u.tag in available_ground and u.type_id == UnitTypeId.ZERGLING
-                ]
-                if len(zerglings) >= 8:
-                    squad.extend(zerglings[:squad_size])
-                else:
-                    # 부족하면 다른 유닛도 포함
-                    others = [u for u in ground_army if u.tag in available_ground][
-                        :squad_size
-                    ]
-                    squad.extend(others)
-
-                if not squad:
-                    continue
-
-                # 2. 타겟 우선순위 정밀 설정
-                attack_target = target  # 기본 타겟(확장 기지 위치)
-
-                # 주변 적 유닛/건물 검색
-                nearby_enemy_units = self.bot.enemy_units.closer_than(15, target)
-                nearby_enemy_structs = self.bot.enemy_structures.closer_than(15, target)
-                nearby_enemies = nearby_enemy_units + nearby_enemy_structs
-
-                if nearby_enemies:
-                    # 우선순위 1: 일꾼 (자원 채취 방해)
-                    workers = nearby_enemies.filter(
-                        lambda u: u.type_id
-                        in {
-                            UnitTypeId.SCV,
-                            UnitTypeId.PROBE,
-                            UnitTypeId.DRONE,
-                            UnitTypeId.MULE,
-                        }
-                    )
-
-                    # 우선순위 2: 가스통 (테크 차단 - 사용자 요청)
-                    gas_buildings = nearby_enemies.filter(
-                        lambda u: u.type_id
-                        in {
-                            UnitTypeId.REFINERY,
-                            UnitTypeId.ASSIMILATOR,
-                            UnitTypeId.EXTRACTOR,
-                            UnitTypeId.REFINERYRICH,
-                            UnitTypeId.ASSIMILATORRICH,
-                            UnitTypeId.EXTRACTORRICH,
-                        }
-                    )
-
-                    if workers.exists:
-                        attack_target = workers.closest_to(squad[0])
-                    elif gas_buildings.exists:
-                        attack_target = gas_buildings.closest_to(squad[0])
-
-                # 3. 공격 실행
-                for unit in squad:
-                    try:
-                        self.bot.do(unit.attack(attack_target))
-                        available_ground.discard(unit.tag)
-                    except (AttributeError, TypeError) as e:
-                        # Unit command failed
-                        continue
+                self._raid_expansion(ground_army, available_ground, target)
 
             elif task_name == "major_timing_attack":
                 # *** MAJOR TIMING ATTACK: 강력한 타이밍 공격 ***
@@ -1163,6 +1043,25 @@ class CombatManager:
         if iteration % 50 == 0 and tasks_to_execute:
             active_tasks = [t[0] for t in tasks_to_execute]
             self.logger.info(f"[{int(game_time)}s] Active tasks: {active_tasks}")
+
+    def _raid_expansion(self, ground_army, available, position):
+        candidates = [unit for unit in ground_army if unit.tag in available]
+        lings = [unit for unit in candidates if unit.type_id == UnitTypeId.ZERGLING]
+        squad = (lings if len(lings) >= 8 else candidates)[:12]
+        if len(squad) < 2 or sum(unit_supply(unit) for unit in squad) < 4:
+            return
+
+        targets = raid_targets(self.bot, position)
+        for unit in squad:
+            target = position
+            if targets and unit.distance_to(position) < 15:
+                closest = min(targets, key=unit.distance_to)
+                if unit.target_in_range(closest):
+                    target = closest
+            action = unit.attack(target)
+            accepted = action if isinstance(action, bool) else self.bot.do(action)
+            if accepted is not False:
+                available.discard(unit.tag)
 
     def _evaluate_base_threat(self, enemy_units):
         """

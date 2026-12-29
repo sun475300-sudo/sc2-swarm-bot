@@ -79,6 +79,9 @@ class FakeUnit:
         target_pos = getattr(target, "position", target)
         return self.position.distance_to(target_pos)
 
+    def target_in_range(self, target):
+        return self.distance_to(target) <= 1
+
     def attack(self, target):
         self.is_attacking = True
         return ("attack", self.tag, getattr(target, "tag", target))
@@ -112,6 +115,96 @@ class FakeBot:
 
     def do(self, action):
         self.actions.append(action)
+
+
+class TestExpansionRaid(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot = FakeBot()
+        self.bot.time = 525
+        self.bot.townhalls.extend(
+            FakeUnit(tag, UnitTypeId.HATCHERY, Point2((50, 50 + tag))) for tag in (2, 3)
+        )
+        self.bot.enemy_start_locations = [Point2((140, 140))]
+        self.expansion = FakeUnit(400, UnitTypeId.COMMANDCENTER, Point2((101, 100)))
+        self.worker = FakeUnit(401, UnitTypeId.SCV, Point2((104, 100)))
+        self.bot.enemy_structures.append(self.expansion)
+        self.bot.enemy_units.append(self.worker)
+        self.squad = FakeUnits(
+            FakeUnit(tag, UnitTypeId.ZERGLING, Point2((55, 54)), True)
+            for tag in range(51, 59)
+        )
+        self.bot.units.extend(self.squad)
+        self.manager = CombatManager(self.bot)
+        self.manager.creep_denial = None
+        self.manager._execute_combat = AsyncMock()
+        self.manager._execute_defense_task = AsyncMock()
+        self.manager._offensive_attack = AsyncMock()
+
+    async def step(self):
+        await self.manager._execute_multitasking(
+            self.squad, [], self.bot.enemy_units, self.bot.iteration
+        )
+
+    async def test_raid_advances_by_position_until_each_ling_reaches_the_worker(self):
+        self.squad[0].position = Point2((103, 100))
+        await self.step()
+        self.assertIn(("attack", 51, 401), self.bot.actions)
+        for unit in self.squad[1:]:
+            self.assertIn(
+                ("attack", unit.tag, self.expansion.position), self.bot.actions
+            )
+        self.assertEqual(len(self.bot.actions), 8)
+
+    async def test_raid_does_not_focus_workers_through_a_marine_screen(self):
+        self.squad[0].position = Point2((103, 100))
+        self.bot.enemy_units.append(
+            FakeUnit(402, UnitTypeId.MARINE, Point2((102, 101)), True)
+        )
+        await self.step()
+        self.assertNotIn(("attack", 51, 401), self.bot.actions)
+
+    async def test_worker_outside_weapon_range_does_not_pull_a_ling_into_the_base(self):
+        self.squad[0].position = Point2((96, 100))
+        await self.step()
+        self.assertIn(("attack", 51, self.expansion.position), self.bot.actions)
+
+    async def test_rejected_order_keeps_unit_available_for_other_tasks(self):
+        self.squad[0].attack = lambda position: False
+        await self.step()
+        self.assertEqual(len(self.bot.actions), 7)
+        self.manager._execute_combat.assert_awaited_once_with(
+            [self.squad[0]], self.bot.enemy_units
+        )
+
+    async def test_unseen_expansion_does_not_claim_the_main_army(self):
+        self.expansion.is_visible = False
+        await self.step()
+        self.assertEqual(self.bot.actions, [])
+        self.manager._execute_combat.assert_awaited_once()
+
+    async def test_lifted_expansion_does_not_claim_ground_units(self):
+        self.expansion.type_id = UnitTypeId.COMMANDCENTERFLYING
+        self.expansion.is_flying = True
+        await self.step()
+        self.assertEqual(self.bot.actions, [])
+        self.manager._execute_combat.assert_awaited_once()
+
+    async def test_raid_does_not_strip_the_last_reinforcement(self):
+        self.squad = self.squad[:1]
+        await self.step()
+        self.assertEqual(self.bot.actions, [])
+        self.manager._execute_combat.assert_awaited_once()
+
+    async def test_home_defense_precedes_raiding_even_in_aggressive_mode(self):
+        self.bot.strategy_manager = SimpleNamespace(
+            current_mode=SimpleNamespace(value="aggressive")
+        )
+        self.bot.enemy_units.append(
+            FakeUnit(402, UnitTypeId.MARINE, Point2((54, 52)), True)
+        )
+        await self.step()
+        self.manager._execute_defense_task.assert_awaited_once()
+        self.assertEqual(self.bot.actions, [])
 
 
 class TestOffensiveOrderCadence(unittest.IsolatedAsyncioTestCase):

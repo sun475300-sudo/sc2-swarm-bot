@@ -5,6 +5,61 @@ Enemy Tracking Module
 적 위치 추적 및 분석을 담당하는 모듈
 """
 
+TOWNHALL_TYPES = {
+    "NEXUS",
+    "COMMANDCENTER",
+    "ORBITALCOMMAND",
+    "PLANETARYFORTRESS",
+    "HATCHERY",
+    "LAIR",
+    "HIVE",
+}
+WORKER_TYPES = {"SCV", "DRONE", "PROBE", "MULE"}
+GAS_TYPES = {
+    "REFINERY",
+    "ASSIMILATOR",
+    "EXTRACTOR",
+    "REFINERYRICH",
+    "ASSIMILATORRICH",
+    "EXTRACTORRICH",
+}
+
+
+def visible_expansion(bot):
+    """현재 보이는 지상 확장 기지만 견제 대상으로 고른다."""
+    starts = getattr(bot, "enemy_start_locations", ())
+    if not starts:
+        return None
+    bases = (
+        base
+        for base in getattr(bot, "enemy_structures", ())
+        if base.type_id.name in TOWNHALL_TYPES
+        and getattr(base, "is_visible", True)
+        and not getattr(base, "is_flying", False)
+        and base.distance_to(starts[0]) > 15
+    )
+    return min(
+        bases, key=lambda base: base.distance_to(bot.start_location), default=None
+    )
+
+
+def raid_targets(bot, position):
+    """수비대가 지키는 곳에서는 특정 일꾼을 쫓지 않고 교전한다."""
+    workers, gas = [], []
+    for collection in (bot.enemy_units, bot.enemy_structures):
+        for enemy in collection.closer_than(15, position):
+            if not getattr(enemy, "is_visible", True):
+                continue
+            if enemy.type_id.name in WORKER_TYPES:
+                workers.append(enemy)
+            elif enemy.type_id.name in GAS_TYPES:
+                gas.append(enemy)
+            elif getattr(
+                enemy, "can_attack_ground", getattr(enemy, "can_attack", False)
+            ):
+                return []
+    return workers or gas
+
 
 async def track_enemy_expansions(manager):
     """
@@ -22,21 +77,10 @@ async def track_enemy_expansions(manager):
     if not enemy_structures:
         return
 
-    # 타운홀 타입
-    townhall_types = {
-        "NEXUS",
-        "COMMANDCENTER",
-        "ORBITALCOMMAND",
-        "PLANETARYFORTRESS",
-        "HATCHERY",
-        "LAIR",
-        "HIVE",
-    }
-
     # 적 타운홀 찾기
     for struct in enemy_structures:
         struct_type = getattr(struct.type_id, "name", "").upper()
-        if struct_type in townhall_types:
+        if struct_type in TOWNHALL_TYPES:
             # 확장 위치 기록
             pos = struct.position
             if pos not in manager._known_enemy_expansions:
