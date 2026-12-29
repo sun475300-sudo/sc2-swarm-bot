@@ -160,8 +160,8 @@ class StrategyManagerV2(StrategyManager):
             self.current_mode = StrategyMode.NORMAL
         if hasattr(self, "current_phase"):
             self.current_phase = GamePhase.EARLY
-        if hasattr(self, "defense_mode_start_time"):
-            self.defense_mode_start_time = 0
+        self.defense_mode_start_time = 0.0
+        self.last_major_attack_time = 0.0
 
     def update(self) -> None:
         """Enhanced update with V2 features"""
@@ -1007,7 +1007,7 @@ class StrategyManagerV2(StrategyManager):
                 StrategyMode.EMERGENCY,
                 StrategyMode.DEFENSIVE,
             ]:
-                self.current_mode = StrategyMode.DEFENSIVE
+                self._enter_defensive_mode(game_time)
                 self.resource_priorities["defense"] = 0.4
                 self.resource_priorities["army"] = 0.4
                 self.resource_priorities["economy"] = 0.15
@@ -1087,7 +1087,7 @@ class StrategyManagerV2(StrategyManager):
 
         # 6. Baneling Bust (Zerg) -> 바퀴 위주 + 벽막기
         elif confidence >= 0.5 and ("baneling" in pattern or "bust" in pattern):
-            self.current_mode = StrategyMode.DEFENSIVE
+            self._enter_defensive_mode(game_time)
             self.resource_priorities["defense"] = 0.4
             self.resource_priorities["army"] = 0.35
             self.resource_priorities["economy"] = 0.2

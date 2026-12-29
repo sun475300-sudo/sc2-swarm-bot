@@ -625,9 +625,7 @@ class StrategyManager:
             return
 
         game_time = getattr(self.bot, "time", 0.0)
-        if self.current_mode != StrategyMode.DEFENSIVE:
-            self.defense_mode_start_time = game_time
-        self.current_mode = StrategyMode.DEFENSIVE
+        self._enter_defensive_mode(game_time)
         self._request_defensive_building(spine=True)
 
         self._adjust_unit_ratio("queen", 0.20)
@@ -655,7 +653,7 @@ class StrategyManager:
                     level = cmd_data.get("aggression_level")
                     if level:
                         if level == "passive":
-                            self.current_mode = StrategyMode.DEFENSIVE
+                            self._enter_defensive_mode(self.bot.time)
                         elif level == "balanced":
                             self.current_mode = StrategyMode.NORMAL
                         elif level == "aggressive":
@@ -960,6 +958,11 @@ class StrategyManager:
 
         return False
 
+    def _enter_defensive_mode(self, game_time: float) -> None:
+        if self.current_mode != StrategyMode.DEFENSIVE:
+            self.defense_mode_start_time = game_time
+            self.current_mode = StrategyMode.DEFENSIVE
+
     def _activate_defense_mode(self, game_time: float) -> None:
         """
         중후반 방어 모드 활성화
@@ -979,8 +982,7 @@ class StrategyManager:
         last_log = getattr(self, "_last_defense_log_time", 0.0)
         should_log = (game_time - last_log) >= 10.0
 
-        self.current_mode = StrategyMode.DEFENSIVE
-        self.defense_mode_start_time = game_time
+        self._enter_defensive_mode(game_time)
         self.last_major_attack_time = game_time
 
         if should_log:
@@ -1034,8 +1036,9 @@ class StrategyManager:
             self.last_major_attack_time = game_time
             return
 
-        # No major attack right now - check if timeout has elapsed
-        if game_time - self.last_major_attack_time >= self.defense_mode_timeout:
+        # 정찰이나 병력 열세로 방어에 들어가면 직전 공격이 없을 수 있다.
+        last_threat = max(self.defense_mode_start_time, self.last_major_attack_time)
+        if game_time - last_threat >= self.defense_mode_timeout:
             self.current_mode = StrategyMode.NORMAL
             self._reset_min_army_for_attack()
             self.emergency_spine_requested = False
@@ -2725,7 +2728,7 @@ class StrategyManager:
             elif our_army > enemy_army * 1.5 and our_army >= 10:
                 self.current_mode = StrategyMode.AGGRESSIVE
             elif our_army < enemy_army * 0.5 and enemy_army > 5:
-                self.current_mode = StrategyMode.DEFENSIVE
+                self._enter_defensive_mode(game_time)
             else:
                 self.current_mode = StrategyMode.NORMAL
 
