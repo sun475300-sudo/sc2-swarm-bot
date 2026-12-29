@@ -6,7 +6,7 @@
 | 할 일 | 문서와 파일 |
 | --- | --- |
 | 내장 AI와 대전하기 | [엔진과 맵 준비](#엔진과-맵-준비) · [한 경기 실행](#한-경기-실행) · [여러 경기 실행](#여러-경기-실행과-승률-판정) |
-| 중간 난이도부터 100경기씩 검증하기 | [8단계 시험 계획과 승급 기준](SC2_DIFFICULTY_PLAN.md) |
+| 중간 난이도부터 100경기씩 검증하기 | [8단계 시험 계획과 승급 기준](SC2_DIFFICULTY_PLAN.md) · [시작과 재개](#난이도별-100경기-검증) |
 | 승패와 승률 확인하기 | [결과 JSON 읽기](#결과-json-읽기) · [최근 테란전 원자료](../data/reports/medium-terran.json) |
 | 테란전 비교하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [일꾼 대피와 전차 피해](reports/2026-12-29-workers.md) · [궤멸충 생산과 여왕 명령](reports/2026-12-29-tanks.md) |
 | 자동 테스트 결과 확인하기 | [검사 대상과 결과](../data/reports/readiness.json) · [README 상태표](../README.md#현재-상태) |
@@ -108,6 +108,26 @@ python wicked_zerg_challenger/run_mass_test.py --difficulty Medium --games 30 --
 
 `test_results/`는 Git 추적에서 제외합니다.
 공개할 요약은 [검증 결과 관리](handover-claude-code.md#검증-결과-관리) 절차로 검토합니다.
+
+## 난이도별 100경기 검증
+
+[검증 실행기](../wicked_zerg_challenger/run_training_loop.py)는 Medium에서 시작합니다. 난이도마다 테란·저그·프로토스를 34·33·33회씩 순환 편성하고 `AbyssalReefLE`에서 `pool-pressure` 오프닝을 사용합니다. 100경기 전체에서 80승 이상이면 다음 단계로 넘어갑니다. 패배와 무승부는 각각 한 경기로 셉니다. 마지막 CheatInsane도 같은 기준으로 판정합니다.
+
+`requirements-dev.txt`를 설치한 가상 환경에서 `SC2PATH`와 맵을 확인하세요. 검증할 봇의 Git 작업 트리는 깨끗하게 유지합니다. 다음 명령은 순서대로 편성 확인, Medium까지 실행, 결과 재검증, 마지막 난이도까지 이어서 실행하는 예입니다.
+
+```bash
+python wicked_zerg_challenger/run_training_loop.py --dry-run
+python wicked_zerg_challenger/run_training_loop.py --workers 4 --through Medium
+python wicked_zerg_challenger/run_training_loop.py --audit-only --through Medium
+python wicked_zerg_challenger/run_training_loop.py --workers 4
+```
+
+- `--through`는 이번 실행의 마지막 난이도입니다. 시작 단계를 건너뛸 수 없습니다. 동시 경기 수의 기본값은 1이며 병렬 실행은 같은 단계 안에서만 합니다.
+- `--output-dir`의 기본값은 `test_results/trials`입니다. 단계와 시도별 `plan.json`, 개별 경기의 `result.json`·`match.log`·리플레이, 집계한 `summary.json`을 함께 보존하세요. 원본 파일은 Git에 올리지 않습니다.
+- 중단 뒤 같은 명령을 실행하면 원본에서 승패를 다시 계산하고 미완료 경기만 같은 번호와 시드로 재시도합니다. 실행기와 다른 커밋의 봇을 검증할 때는 `--bot-root`로 해당 커밋을 체크아웃한 저장소의 루트를 지정합니다.
+- 결과와 리플레이가 맞지 않으면 중지합니다. 두 플레이어 모두 `Undecided`인 리플레이는 엔진 로그에서 패배나 무승부를 확인할 수 있어야 합니다. 승리로 인정하지 않습니다.
+- 100경기에서 80승에 못 미치면 그 단계에서 멈춥니다. 패인을 고친 뒤 새 커밋에서 `--retry-failed`를 추가해 같은 난이도의 새 100경기를 시작합니다. 이전 표본과 섞지 않습니다.
+- `--audit-only`는 경기를 실행하지 않습니다. 종료 코드 0은 지정 단계까지 통과, 1은 미완료 또는 기준 미달, 2는 실행 오류 또는 근거 불일치입니다. `--dry-run`은 편성만 확인하고 0을 반환합니다.
 
 ## 대회용 패키지
 
