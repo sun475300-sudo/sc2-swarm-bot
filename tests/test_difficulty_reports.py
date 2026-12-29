@@ -25,6 +25,7 @@ RACES = ("Terran", "Zerg", "Protoss")
 
 def check_matches(report, hashes):
     stage = report["stage"]
+    offset = (report.get("series", 1) - 1) * 100000
     attempt = report["attempt"]
     assert 0 <= attempt < 100
     games = report["games"]
@@ -33,7 +34,7 @@ def check_matches(report, hashes):
     end = datetime.fromisoformat(report["finished_at"])
     for n, game in enumerate(games):
         assert game["number"] == n + 1
-        assert game["random_seed"] == stage * 10000 + attempt * 100 + n
+        assert game["random_seed"] == offset + stage * 10000 + attempt * 100 + n
         assert game["race"] == RACES[(stage + n - 1) % 3]
         assert game["map"] == report["map"]
         assert game["difficulty"] == report["difficulty"]
@@ -79,6 +80,7 @@ def check_sequence(directory):
     hashes = set()
     for path in files:
         data = json.loads(path.read_text(encoding="utf-8"))
+        assert directory.name == f"s{data.get('series', 1)}"
         expected = STAGES[stage - 1]
         assert path.name == f"{stage:02}-{expected}-{attempt:02}.json"
         assert (data["stage"], data["difficulty"], data["attempt"]) == (

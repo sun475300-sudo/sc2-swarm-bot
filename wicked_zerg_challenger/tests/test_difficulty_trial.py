@@ -466,3 +466,47 @@ def test_protocol_support_for_tested_linux_build():
 def test_rejects_unknown_builds(build):
     with pytest.raises(ValueError):
         trial._decoder(build)
+
+
+def test_independent_series_cannot_reuse_a_seed_from_previous_attempts():
+    assert "series" not in make_plan().as_dict()
+    old_last = trial.Plan(8, 99, SHA).match(100)["random_seed"]
+    fresh = trial.Plan(1, 0, SHA, series=2)
+    assert old_last < fresh.match(1)["random_seed"] == 110000
+    assert fresh.as_dict()["series"] == 2
+    assert fresh.match(100)["race"] == make_plan().match(100)["race"]
+    assert trial.Plan(8, 99, SHA, series=2).match(100)["random_seed"] == 189999
+
+
+@pytest.mark.parametrize("value", [0, -1, True, 1.1, 21475])
+def test_invalid_series_cannot_steal_or_overflow_seeds(value):
+    with pytest.raises(ValueError):
+        trial.Plan(1, 0, SHA, series=value)
+
+
+def test_new_series_has_new_seeds_and_cannot_mix_with_first_series(series):
+    args, games, _ = series
+    fresh = [*args, "--through", "MediumHard", "--series", "2"]
+    assert runner.main(fresh) == 0
+    assert [g["random_seed"] for g in games.values()] == [
+        *range(110000, 110100),
+        *range(120000, 120100),
+    ]
+    assert runner.main([*fresh, "--audit-only"]) == 0
+    assert runner.main([*args, "--audit-only", "--through", "Medium"]) == 2
+    assert runner.main(args) == 2
+    assert len(games) == 200
+
+
+def test_retry_keeps_original_series_seed_range():
+    plan = trial.Plan(1, 0, SHA, series=2)
+    history = [(plan, {"status": "failed"})]
+    retry = runner.resolve_plan(1, "b" * 40, True, history, series=2)
+    assert retry.match(1)["random_seed"] == 110100
+
+
+def test_dry_run_displays_new_series_schedule(capsys):
+    assert runner.main(["--dry-run", "--series", "2"]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert lines[0] == "Medium 110000 110099"
+    assert lines[-1] == "CheatInsane 180000 180099"

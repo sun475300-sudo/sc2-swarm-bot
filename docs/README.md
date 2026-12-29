@@ -131,6 +131,18 @@ python wicked_zerg_challenger/run_training_loop.py --workers 4
 - 100경기에서 80승에 못 미치면 그 단계에서 멈춥니다. 패인을 고친 뒤 새 커밋에서 `--retry-failed`를 추가해 같은 난이도의 새 100경기를 시작합니다. 이전 표본과 섞지 않습니다.
 - `--audit-only`는 경기를 실행하지 않습니다. 종료 코드 0은 지정 단계까지 통과, 1은 미완료 또는 기준 미달, 2는 실행 오류 또는 근거 불일치입니다. `--dry-run`은 편성만 확인하고 0을 반환합니다.
 
+### 새 시드로 최종 버전 확인하기
+
+기본 시험 번호는 1입니다. 같은 시드를 다시 쓰면 수정 중 이미 확인한 상대와 재대결할 수 있습니다. 버전을 고정한 뒤 별도 폴더에서 `--series 2`를 지정하면 전체 8단계를 다시 Medium부터 시험합니다. 2번 시험은 기본 시드에 100,000을 더합니다. Medium의 첫 표본은 110000~110099, CheatInsane은 180000~180099입니다. 같은 번호와 폴더를 사용해 재개하고 검증하세요.
+
+```bash
+python wicked_zerg_challenger/run_training_loop.py --series 2 --dry-run
+python wicked_zerg_challenger/run_training_loop.py --series 2 --output-dir test_results/series2 --workers 4
+python wicked_zerg_challenger/run_training_loop.py --series 2 --output-dir test_results/series2 --audit-only
+```
+
+시험 번호는 매번 새로 시작하는 전체 8단계 검증을 구분합니다. 미달한 단계를 고친 뒤에는 원래 시험 번호와 폴더를 유지하고 `--retry-failed`를 사용하세요. 서로 다른 시험의 승수를 합해 통과로 판정하지 않습니다.
+
 ## 대회용 패키지
 
 [README의 빌드 명령](../README.md#대회용-파일-만들기)은 `dist/WickedZergBotPro_Arena.zip`을 만듭니다.

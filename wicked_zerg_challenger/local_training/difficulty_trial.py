@@ -13,7 +13,13 @@ from pathlib import Path
 from filelock import FileLock
 
 from difficulty_progression import STAGES, WINDOW_SIZE
-from local_training.trial_evidence import Plan, next_run, read_match, summarize
+from local_training.trial_evidence import (
+    MAX_SERIES,
+    Plan,
+    next_run,
+    read_match,
+    summarize,
+)
 
 DEFAULT_SOURCE = Path(__file__).resolve().parents[2]
 RUNNER = Path("wicked_zerg_challenger/run_mass_test.py")
@@ -59,7 +65,7 @@ def new_trial(root, plan):
 def _read_plan(root, stage, attempt):
     path = Plan(stage, attempt, "0" * 40).folder(root) / "plan.json"
     config = json.loads(path.read_text(encoding="utf-8"))
-    plan = Plan(stage, attempt, config["source_commit"])
+    plan = Plan(stage, attempt, config["source_commit"], config.get("series", 1))
     datetime.fromisoformat(config.pop("started_at"))
     if config != plan.as_dict():
         raise ValueError(f"Changed trial definition at {path}")
@@ -118,9 +124,9 @@ def _history(root, stage):
         previous = report
 
 
-def resolve_plan(stage, sha, retry, history):
+def resolve_plan(stage, sha, retry, history, series=1):
     if not history:
-        return Plan(stage, 0, sha)
+        return Plan(stage, 0, sha, series)
     plan, report = history[-1]
     if report["status"] == "pending" and sha != plan.source_commit:
         raise ValueError(f"Resume with --bot-root at {plan.source_commit}")
@@ -129,7 +135,7 @@ def resolve_plan(stage, sha, retry, history):
             raise ValueError(
                 "Fix the failed strategy before retrying with a new revision"
             )
-        return Plan(stage, plan.attempt + 1, sha)
+        return Plan(stage, plan.attempt + 1, sha, plan.series)
     return plan
 
 
@@ -232,6 +238,8 @@ def _stages(args, sha=None):
     seen = set()
     for stage, diff in enumerate(STAGES, 1):
         history = list(_history(root, stage))
+        if any(plan.series != args.series for plan, _ in history):
+            raise ValueError("Use a separate --output-dir for each series")
         _check_order(history, previous, seen)
         if args.audit_only:
             if not history:
@@ -240,7 +248,7 @@ def _stages(args, sha=None):
             for _, report in history:
                 _show(report)
         else:
-            plan = resolve_plan(stage, sha, args.retry_failed, history)
+            plan = resolve_plan(stage, sha, args.retry_failed, history, args.series)
             directory = plan.folder(root)
             if not directory.exists():
                 new_trial(root, plan)
@@ -274,15 +282,20 @@ def main(argv=None):
     parser.add_argument(
         "--through", choices=[s.name for s in STAGES], default=STAGES[-1].name
     )
+    parser.add_argument(
+        "--series", type=int, default=1, help="독립된 시험 번호. 별도 결과 폴더 사용"
+    )
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
+    if not 1 <= args.series <= MAX_SERIES:
+        parser.error(f"--series must be between 1 and {MAX_SERIES}")
     if args.workers < 1:
         parser.error("--workers must be positive")
     args.output_dir = args.output_dir.resolve()
     args.bot_root = args.bot_root.resolve()
     if args.dry_run:
         for stage, diff in enumerate(STAGES, 1):
-            plan = Plan(stage, 0, "0" * 40)
+            plan = Plan(stage, 0, "0" * 40, args.series)
             print(
                 diff.name,
                 plan.match(1)["random_seed"],

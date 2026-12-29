@@ -21,6 +21,8 @@ MAP = "AbyssalReefLE"
 OPENING = "pool-pressure"
 TIME_LIMIT = 1800
 SEED_STRIDE = 10000
+SERIES_STRIDE = 100000
+MAX_SERIES = (2**31 - 1) // SERIES_STRIDE
 REPLAY = "game_0001.SC2Replay"
 
 
@@ -29,8 +31,11 @@ class Plan:
     stage: int
     attempt: int
     source_commit: str
+    series: int = 1
 
     def __post_init__(self):
+        if type(self.series) is not int or not 1 <= self.series <= MAX_SERIES:
+            raise ValueError("Series outside the supported seed range")
         if not 1 <= self.stage <= len(STAGES):
             raise ValueError("Unknown stage")
         if not 0 <= self.attempt < SEED_STRIDE // WINDOW_SIZE:
@@ -46,7 +51,7 @@ class Plan:
         return root / f"{self.stage:02}-{self.difficulty}" / f"{self.attempt:02}"
 
     def as_dict(self):
-        return dict(
+        config = dict(
             stage=self.stage,
             difficulty=self.difficulty,
             attempt=self.attempt,
@@ -57,6 +62,11 @@ class Plan:
             max_game_time=TIME_LIMIT,
         )
 
+        # 최초 시험의 plan.json과 중단 전 증거 형식을 보존한다.
+        if self.series != 1:
+            config["series"] = self.series
+        return config
+
     def match(self, number):
         if type(number) is not int or not 1 <= number <= WINDOW_SIZE:
             raise ValueError("Invalid game number")
@@ -66,7 +76,8 @@ class Plan:
             difficulty=self.difficulty,
             opening=OPENING,
             game_time_limit=TIME_LIMIT,
-            random_seed=self.stage * SEED_STRIDE
+            random_seed=(self.series - 1) * SERIES_STRIDE
+            + self.stage * SEED_STRIDE
             + self.attempt * WINDOW_SIZE
             + number
             - 1,
