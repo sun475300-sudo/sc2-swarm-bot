@@ -91,6 +91,7 @@ async def test_first_pool_reserves_minerals_and_is_not_reordered(bot):
 )
 async def test_only_terran_gets_a_limited_escort(bot, race, count):
     bot.enemy_race = race
+    bot.time = 74
     pressure = PoolPressure(bot)
     await pressure.on_step()
     escorts = [w for w in bot.workers if w.attack.called]
@@ -102,6 +103,7 @@ async def test_only_terran_gets_a_limited_escort(bot, race, count):
 
 @pytest.mark.asyncio
 async def test_escort_keeps_miners_and_never_takes_a_busy_worker(bot):
+    bot.time = 74
     bot.workers = Units(bot.workers[:7], bot)
     bot.unit_tags_received_action.add(6)
     pressure = PoolPressure(bot)
@@ -176,8 +178,9 @@ async def test_pressure_hands_control_back_after_opening(bot):
 
 
 @pytest.mark.asyncio
-async def test_first_expansion_cannot_spend_the_opening_army_budget(bot):
-    bot.enemy_race = Race.Protoss
+@pytest.mark.parametrize("race", [Race.Protoss, Race.Terran])
+async def test_first_expansion_cannot_spend_the_opening_army_budget(bot, race):
+    bot.enemy_race = race
     bot.time = 62
     bot.minerals = 350
     pool = bot.structures.first
@@ -214,8 +217,9 @@ async def test_first_expansion_cannot_spend_the_opening_army_budget(bot):
 
 
 @pytest.mark.asyncio
-async def test_pool_builder_on_the_way_keeps_the_same_reserve(bot):
-    bot.enemy_race = Race.Protoss
+@pytest.mark.parametrize("race", [Race.Protoss, Race.Terran])
+async def test_pool_builder_on_the_way_keeps_the_same_reserve(bot, race):
+    bot.enemy_race = race
     bot.minerals = 350
     bot.structures.clear()
     bot.already_pending.side_effect = lambda kind: int(kind == Unit.SPAWNINGPOOL)
@@ -225,11 +229,29 @@ async def test_pool_builder_on_the_way_keeps_the_same_reserve(bot):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("race", [Race.Zerg, Race.Terran])
-async def test_other_openings_keep_their_first_expansion_timing(bot, race):
-    bot.enemy_race = race
+async def test_zerg_opening_keeps_its_first_expansion_timing(bot):
+    bot.enemy_race = Race.Zerg
     bot.time = 62
     bot.minerals = 350
     bot.structures.first.is_ready = False
     await PoolPressure(bot).on_step()
     bot.expand_now.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_terran_escort_leaves_shortly_before_the_first_lings(bot):
+    pressure = PoolPressure(bot)
+    for second in (59, 65, 73.9):
+        bot.time = second
+        await pressure.on_step()
+        assert not pressure.escort_sent
+        assert not any(worker.attack.called for worker in bot.workers)
+
+    bot.time = 74
+    await pressure.on_step()
+    assert sum(worker.attack.called for worker in bot.workers) == 7
+    bot.time = 84
+    squad = [piece(tag, Unit.ZERGLING) for tag in range(40, 46)]
+    bot.units.extend(squad)
+    await pressure.on_step()
+    assert all(u.attack.called for u in squad)

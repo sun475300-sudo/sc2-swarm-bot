@@ -12,6 +12,7 @@ class PoolPressure:
     END_TIME = 540
     WORKER_TARGET = 12
     MIN_MINERS = 5
+    ESCORT_START = 74
 
     def __init__(self, bot):
         self.bot = bot
@@ -71,7 +72,7 @@ class PoolPressure:
                     return
 
         self._train_larvae(pool_ready)
-        if b.enemy_race == Race.Protoss and not pool_ready:
+        if b.enemy_race in {Race.Protoss, Race.Terran} and not pool_ready:
             return
         if (
             b.minerals >= 340
@@ -125,7 +126,11 @@ class PoolPressure:
 
     def _assign_workers(self):
         b = self.bot
-        if b.enemy_race == Race.Terran and not self.escort_sent and b.time >= 59:
+        if (
+            b.enemy_race == Race.Terran
+            and not self.escort_sent
+            and b.time >= self.ESCORT_START
+        ):
             self.escort_sent = True
             limit = min(7, max(0, b.workers.amount - self.MIN_MINERS))
             free = [w for w in b.workers if w.tag not in b.unit_tags_received_action]
