@@ -1,80 +1,55 @@
-# Claude Code 인수인계
+# 개발 인수인계
 
-**2026-12-25 기준.** 다른 세션이 이 저장소의 작업을 이어받을 때 읽는 문서입니다. 아래 "남은 일"을 모두 끝내면 이 파일을 지우세요.
+[실행 안내](README.md) · [다음 작업](../ROADMAP.md#남은-일) · [브랜치와 보관 기록](BRANCH_POLICY.md) · [자동 검증](../.github/workflows/core-readiness.yml)
 
-## 시작하기 전에
+> **이전 저장소에서 JARVIS를 실행하는 경우**
+> 2026년 12월 25일 정리 이후 `main`에는 JARVIS 실행 파일이 없습니다.
+> Windows 시작 프로그램에서 이전 경로를 사용한다면 [project-jarvis](https://github.com/sun475300-sudo/project-jarvis)로 먼저 변경하세요.
+> 봇을 별도 폴더에 내려받아도 됩니다.
 
-**PC에서 이 저장소 폴더로 JARVIS를 실행하고 있다면 먼저 확인하세요.** JARVIS 파일(`start_jarvis_safe.py`, `JARVIS_CLEAN_START.bat` 등)이 `main`에서 빠졌기 때문에, 그 폴더에서 `git pull`을 하면 실행 파일이 사라집니다. 윈도우 시작 프로그램이 이 폴더를 가리키면 [project-jarvis](https://github.com/sun475300-sudo/project-jarvis) 폴더로 먼저 바꾸거나, 봇 작업은 새 폴더에 따로 내려받아서 하세요.
+## 변경 전후 검증
 
-```sh
-git clone https://github.com/sun475300-sudo/sc2-swarm-bot.git && cd sc2-swarm-bot
-python -m venv .venv && source .venv/bin/activate      # Windows PowerShell: .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
-python -m pytest                                       # 약 1분, 1,199개 통과가 기준
+1. [개발 환경](../README.md#시작하기)을 준비합니다. `git status -sb`와 `git fetch --no-tags origin main`으로 작업 상태와 원격 변경을 확인합니다.
+2. 버그를 재현하는 테스트를 작성합니다. [봇 테스트](../wicked_zerg_challenger/tests/)와 [저장소 도구 테스트](../tests/) 중 관련 폴더를 선택합니다.
+3. `pnpm test <테스트 경로>`로 재현과 수정 결과를 확인합니다.
+4. 아래 명령으로 전체 테스트와 패키지 검증을 실행합니다.
+
+```bash
+python .agents/skills/sc2-swarm-improve/scripts/verify.py
 ```
 
-`main`에는 매일 03:00에 자동 점검이 상태 표를 커밋합니다. 올리기 직전에 `git fetch`로 확인하고, 강제 푸시는 하지 마세요.
+[검증 스크립트](../.agents/skills/sc2-swarm-improve/scripts/verify.py)는 `pnpm test`, 의존성, 문법과 이름 오류, 빈 로거 호출, Git 공백 오류를 확인합니다. 임시 대회용 ZIP의 파일 목록과 내용도 대조합니다.
 
-## 끝난 일
+Codex에서는 [개선 스킬](../.agents/skills/sc2-swarm-improve/SKILL.md)을 사용할 수 있습니다. GitHub 반영까지 요청할 때는 다음과 같이 입력합니다.
 
-- 봇이 쓰지 않는 파일 2,458개를 지우고 모든 브랜치의 내용을 `main`에 합쳤습니다. 되살리는 방법은 [브랜치와 보관 기록](BRANCH_POLICY.md)에 있습니다.
-- CI 네 개를 [`core-readiness.yml`](../.github/workflows/core-readiness.yml) 하나로 줄였습니다. 지운 세 개 중 하나는 `main`에서 계속 실패하고 있었고, 하나는 GitHub가 비활성화한 상태였습니다.
-- 고친 결함:
+```text
+$sc2-swarm-improve 새 보완점을 찾아 고치고 검증 후 GitHub에 올려줘
+```
 
-| 증상 | 원인 |
+## 검증 결과 관리
+
+| 파일 | 관리 방법 |
 | --- | --- |
-| 기지가 공격받아도 저글링·퀸 긴급 생산, 스파인 추가, 확장 중단이 동작하지 않음 | 세 파일이 없는 모듈(`game_state_blackboard`)을 불러와 위협 단계가 갱신되지 않음 |
-| 위의 연결을 살리면 정찰 일꾼이나 대군주 하나로도 비상이 걸림 | 공격하지 못하는 유닛을 세고, 두 기지 사이의 적을 두 번 셈 |
-| 비상 상태가 30초 제한을 넘어 계속됨 | 제한 시간이 지나 낮춘 단계를 다음 프레임에 다시 올림 |
-| 한 번 공격받은 기지는 끝까지 공격받는 중으로 남음 | 공격받은 기지 목록을 지우지 않음 |
-| 학습 루프가 이겨도 패배로 기록 | 경기 결과를 `Race.Zerg`와 비교 |
-| 빌드 선택과 커리큘럼이 유닛·난이도 형식을 쓰지 못함 | `Race`, `Difficulty`를 없는 모듈에서 불러옴 |
-| 경기 종료 처리에서 오류가 나면 두 번째 오류가 겹침 | 함수 안에서 `traceback`을 다시 불러와 앞쪽에서 쓸 수 없음 |
-| 자동 리플레이 학습이 성공했다고 표시하지만 배우는 것이 없음 | 없는 메서드를 호출. 기능째 삭제 |
+| `test_results/` | 로컬 대전 결과와 리플레이를 보관합니다. Git 추적 대상에서 제외합니다. |
+| [medium-terran.json](../data/reports/medium-terran.json) | 공개할 중간 난이도 테란전 결과입니다. 원본의 커밋, 경기 조건과 승패는 유지합니다. 로컬 리플레이 경로는 `null`로 바꿉니다. |
+| [readiness.json](../data/reports/readiness.json) | 자동 테스트와 경기 기록의 버전을 분리해 표시합니다. [생성 스크립트](../scripts/update_readme_status.py)가 갱신합니다. |
+| [README의 현재 상태](../README.md#현재-상태) | `VERIFIED-STATUS` 표시 사이를 자동으로 교체합니다. 설명과 문서 링크는 표시 밖에 적습니다. |
 
-## 남은 일
+[GitHub Actions](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml)는 매일 한국 시간 오전 3시에 실행하도록 예약돼 있습니다. `main`에 코드를 올리거나 수동으로 실행해도 검증합니다. 마크다운과 `data/reports/`만 바뀐 푸시는 자동 실행을 건너뜁니다.
 
-순서대로 하면 됩니다. 2~4번은 StarCraft II가 설치된 PC에서만 할 수 있습니다.
+- 자동 테스트는 저장된 경기 기록을 대조합니다. 실제 게임은 [별도 명령](README.md#여러-경기-실행과-승률-판정)으로 실행합니다.
+- 경기 기록의 `source_commit`이 검사 대상과 다르면 이전 기록으로 표시합니다. `source_dirty`가 참이면 미커밋 변경을 포함한 기록으로 표시합니다.
+- 검증이 끝나기 전에 `main`이 바뀌면 상태표 게시를 건너뜁니다. 푸시 직전에는 원격 변경을 확인하고, 게시 후에는 두 작업 `verify`와 `publish-status`의 결과를 확인합니다.
+- [대회 패키지](README.md#대회용-패키지)와 테스트 근거는 각각 `arena-bot-package`, `core-test-evidence`에 보관합니다.
 
-1. **합친 브랜치를 지우고, 정리 전 상태에 태그를 단다.** 이전 세션은 브랜치를 지우거나 태그를 올릴 수 없는 환경이었습니다. 첫 명령은 `main`에 모두 들어 있는 브랜치만 골라 지웁니다.
-   ```sh
-   git fetch --prune origin
-   git branch -r --merged origin/main --format='%(refname:lstrip=3)' | grep -vx -e main -e HEAD | xargs -r git push origin --delete
-   git tag -a pre-cleanup-20261225 c28015bba1dc650eb10dc48bb02cb3461ed8901f -m "정리 전 상태"
-   git push origin pre-cleanup-20261225
-   ```
-2. **실제 경기로 확인한다.** 이번 수정은 단위 시험으로만 확인했습니다. 종족별로 한 경기씩 돌려 오류가 없는지 보고, 저글링 긴급 생산과 스파인 건설이 지나치게 잦지 않은지 봅니다. 기준값은 `config/unit_configs.py`의 `DefenseConfig`에 있습니다.
-   ```sh
-   cd wicked_zerg_challenger
-   python run_single_game.py --enemy-race Terran --difficulty Medium
-   python run_single_game.py --enemy-race Protoss --difficulty Medium
-   python run_single_game.py --enemy-race Zerg --difficulty Medium
-   ```
-3. **종족별 30경기로 승률을 잰다.** 명령은 [README](../README.md#실제-경기-검증)에 있습니다. 결과를 `data/reports/medium-terran.json`으로 커밋하면 README의 상태 표에 표시됩니다.
-4. **주문 유닛 담당을 정한다.** `bot_step_integration.py`가 `SpellcasterAutomation`을 불러오지만 실제 이름은 `SpellCasterAutomation`입니다. 고치면 지금 쓰이는 `spell_unit_manager.py`가 멈추므로, 두 방식을 같은 조건으로 비교한 뒤 하나만 남기세요.
-5. **없는 모듈을 부르는 코드를 정리한다.** `wicked_zerg_challenger/tests/test_imports_resolve.py`의 `KNOWN_MISSING`에 목록이 있습니다. 없어도 경기는 진행됩니다. 하나씩 없애면서 목록에서도 지우세요.
-6. **CodeQL 설정에서 JavaScript를 뺀다.** 자바스크립트 파일이 없어져 GitHub의 코드 검사 중 이 항목만 실패합니다. 저장소 Settings → Code security → CodeQL analysis → Edit에서 언어 선택을 바꾸면 됩니다.
-7. 나머지는 [ROADMAP](../ROADMAP.md)에 있습니다.
+## 수정 시 확인할 경계
 
-## 건드리면 안 되는 것
+| 영역 | 확인할 사항 |
+| --- | --- |
+| 전략과 방어 | [전략 관리](../wicked_zerg_challenger/strategy_manager.py)가 러시 여부를 판단하고 [방어 조정](../wicked_zerg_challenger/defense_coordinator.py)이 위협 단계를 관리합니다. |
+| 일꾼과 전투 | 공격받은 일꾼의 이동은 [전투 관리](../wicked_zerg_challenger/combat_manager.py)에서 처리합니다. 정찰에 배정한 유닛의 역할도 확인합니다. |
+| 생산과 학습 | [local_training](../wicked_zerg_challenger/local_training/)에는 실제 경기에서 사용하는 생산·경제 모듈도 있습니다. 학습 데이터와 실행 모듈을 구분합니다. |
+| 선택 기능 | [Rust 가속](../rust_accel/) 없이도 봇이 동작합니다. 선택 모듈과 누락된 의존성은 [가져오기 검사](../wicked_zerg_challenger/tests/test_imports_resolve.py)에서 확인합니다. |
+| 보관 기록 | 이전 설정과 비밀 파일을 보호하는 [.gitignore](../.gitignore) 항목을 유지합니다. 브랜치별 고유 커밋과 보관 태그는 [브랜치 안내](BRANCH_POLICY.md)에서 확인합니다. |
 
-- **보관 태그.** `archive/2026-10-30/*` 540개에는 `main`에 없는 커밋이 있습니다.
-- **`.gitignore`의 비밀 파일 항목.** JARVIS 관련 이름이 남아 있는 것은 PC에 있는 키와 설정 파일이 실수로 공개되지 않게 하기 위해서입니다.
-- **`local_training/`.** 이름과 달리 경기 중에도 쓰는 생산·경제 모듈이 들어 있습니다.
-- **README의 `VERIFIED-STATUS` 표시.** 그 사이는 자동 점검이 다시 씁니다.
-- **승률 수치.** 실제로 치른 경기의 결과만 적으세요.
-
-## 알아 두면 좋은 구조
-
-- 러시 표시(`is_rush_detected`)는 `strategy_manager.py`가, 위협 단계(`threat.level`)는 `defense_coordinator.py`가 관리합니다. 서로의 값을 덮어쓰지 않게 하세요.
-- 공격받는 일꾼은 `combat_manager.py`가 움직입니다. `defense_coordinator.py`에 있던 일꾼 대피는 같은 일꾼에게 반대 명령을 내리고 적 기지 쪽 광물로 보낼 수 있어 지웠습니다. 한 번도 실행된 적이 없던 코드입니다.
-
-## 다 됐는지 확인하는 방법
-
-```sh
-python -m flake8 . --select=E9,F63,F7,F82 && python scripts/check_no_empty_logger_calls.py
-python -m pytest
-python create_arena_package.py --output-dir dist --name WickedZergBotPro_Arena.zip --no-open
-```
-
-올린 뒤에는 [GitHub Actions](https://github.com/sun475300-sudo/sc2-swarm-bot/actions)의 "Core bot readiness and README"가 초록색인지 확인합니다.
+2026년 12월 25일 당시의 수정 내역과 운영 메모는 [이전 인수인계 문서](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/df87785ac34e7c53142fc4f9f60f4b235df0169b/docs/handover-claude-code.md)에 보관돼 있습니다.

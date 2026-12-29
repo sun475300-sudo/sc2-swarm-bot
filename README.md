@@ -1,19 +1,11 @@
-# 스타크래프트 II 저그 AI 봇 (Swarm Control)
+# Swarm Control · 스타크래프트 II 저그 AI 봇
 
-**한국어** | [English](README.en.md)
+**한국어** · [English](README.en.md)　[![자동 테스트](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml/badge.svg?branch=main)](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml)
 
-[![자동 시험](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml/badge.svg)](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml)
+`WickedZergBotPro`는 스타크래프트 II에서 저그를 조종하는 Python 봇입니다.
+정찰로 상대의 움직임을 파악하고 자원 채취, 기지 확장, 병력 생산과 전투를 지휘합니다.
 
-사람 대신 **스타크래프트 II를 스스로 플레이하는 프로그램**입니다. 저그 종족으로 정찰하고, 일꾼을 늘리고, 병력을 만들어 싸웁니다.
-
-## 어떻게 동작하나요?
-
-![봇이 게임을 하는 순서](docs/images/how-it-works-ko.svg)
-
-스타크래프트 II는 자원을 모아 기지와 병력을 만들고 상대를 이기는 전략 게임입니다.
-이 봇은 유닛 수십, 수백 기를 한꺼번에 다루는 **군집 제어**를 연구하려고 만들었습니다. 봇 이름은 `WickedZergBotPro`입니다.
-
-목표는 게임에 들어 있는 AI의 보통(Medium) 난이도를 상대로 90% 이상 이기고, 봇끼리 겨루는 대회 [AI Arena](https://aiarena.net)에 나가는 것입니다.
+[빠른 시작](#시작하기) · [경기 실행과 검증](#실제-경기-검증) · [대회용 ZIP](#대회용-파일-만들기) · [문서 안내](docs/README.md) · [로드맵](ROADMAP.md)
 
 ## 현재 상태
 
@@ -30,84 +22,66 @@
 
 <!-- VERIFIED-STATUS:END -->
 
-현재 버전의 승률은 아직 재지 않았습니다. 이전 버전의 경기 기록과 남은 일은 [ROADMAP.md](ROADMAP.md)에 있습니다.
+[자동 검증 결과](data/reports/readiness.json)와 [실제 경기 기록](data/reports/medium-terran.json)은 각각 표에 표시된 버전을 기준으로 합니다.
+[테란전 보고서](docs/reports/2026-12-29-terran.md)에서 경기 조건과 패배 시점을 확인할 수 있습니다.
 
-### AI Arena와 기본 운영
-
-일반 경기와 대회에서는 [2026 시즌 2](https://aiarena.net/competitions/38/)의 [Atlas 공개 리플레이](https://aiarena.net/competitions/stats/3007/results) 48경기에서 관찰한 초반 운영을 적용합니다. 앞마당을 먼저 확보하고 추출장과 산란못을 거쳐 세 번째 부화장을 짓습니다. 저그전에서는 초반 저글링 비중을 높이며, 테란전에서는 바퀴 소굴을 추가합니다.
-
-[관찰값과 적용 범위](docs/ATLAS.md)에서 경기 번호와 종족별 기준을 볼 수 있습니다. `game_config.py`의 `GameConfig.USE_ATLAS_OPENING`을 `False`로 설정하면 기존 오프닝을 사용합니다. `train_mode=True`에서는 기존 학습 전략을 유지합니다.
-
-[기존 봇 통계](https://aiarena.net/competitions/stats/3116/overview/winsbytime)와 이번 변경의 검증 결과는 별도로 관리합니다.
+**목표**는 내장 AI의 보통(Medium) 난이도에서 승률 90% 이상을 기록하고 [AI Arena](https://aiarena.net)에 출전하는 것입니다.
+2026년 12월 29일의 테란전 한 경기로는 목표 달성 여부를 판단하기 어렵습니다.
 
 ## 시작하기
 
-준비물은 [Git](https://git-scm.com/downloads)과 [Python 3.11](https://www.python.org/downloads/)입니다. **게임이 없어도 3번까지 할 수 있습니다.**
-
-### 1. 내려받기
+아래 예시는 [Git](https://git-scm.com/downloads), [Python 3.11](https://www.python.org/downloads/), pnpm을 사용합니다. 게임 설치는 실제 대전 단계에서만 필요합니다.
 
 ```bash
 git clone https://github.com/sun475300-sudo/sc2-swarm-bot.git
 cd sc2-swarm-bot
 ```
 
-### 2. 필요한 프로그램 설치
-
-**Windows (PowerShell)**
+**Windows PowerShell**
 
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
 ```
 
-**Mac, Linux**
+**macOS 및 Linux**
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
+```
+
+가상 환경을 활성화한 뒤 저장소 최상위 폴더에서 실행합니다.
+
+```bash
 python -m pip install -r requirements-dev.txt
+pnpm test
 ```
-
-### 3. 잘 설치됐는지 확인
-
-```bash
-python -m pytest
-```
-
-pnpm을 설치했다면 저장소 루트에서 `pnpm test`로도 두 테스트 폴더를 검사할 수 있습니다.
-
-마지막 줄에 `passed`만 보이고 `failed`가 없으면 정상입니다.
-
-Codex에서 [SC2 저그 봇 개선 스킬](.agents/skills/sc2-swarm-improve/SKILL.md)을 실행하려면 `$sc2-swarm-improve 새 보완점을 찾아 고치고 검증 후 GitHub에 올려줘`라고 입력합니다. 검증만 하려면 저장소 루트에서 `python .agents/skills/sc2-swarm-improve/scripts/verify.py`를 실행합니다.
-
-### 4. 경기 한 판 보기
-
-스타크래프트 II를 설치하고, [Blizzard 안내](https://github.com/Blizzard/s2client-proto#downloads)에서 맵을 받아 게임 폴더의 `Maps`에 넣습니다.
-
-```bash
-cd wicked_zerg_challenger
-python run_single_game.py --map AbyssalReefLE --enemy-race Terran --difficulty Easy
-```
-
-Windows에서는 게임 폴더를 자동으로 찾습니다. 찾지 못하거나 다른 운영체제를 쓴다면 환경 변수 `SC2PATH`에 게임 폴더 위치를 넣어 주세요.
 
 ## 실제 경기 검증
 
-여러 경기를 이어서 하고 승률을 잽니다. 먼저 `--dry-run`을 붙여 실행하면 게임을 켜지 않고 계획만 보여 줍니다. 저장소 최상위 폴더에서 한 줄로 입력합니다.
+[엔진과 맵 준비](docs/README.md#엔진과-맵-준비)를 마친 뒤 아래 명령으로 중간 난이도 테란 AI와 한 경기를 치릅니다.
+게임을 시작하지 않고 설정만 확인하려면 끝에 `--dry-run`을 붙입니다.
 
 ```bash
-python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --games 10 --min-win-rate 90 --output data/reports/medium-terran.json --dry-run
+python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --maps AbyssalReefLE --games 1 --seed 0 --output test_results/terran.json --replay-dir test_results/replays
 ```
 
-| 옵션 | 뜻 |
-|---|---|
-| `--opponent` | 상대 종족: `Terran`, `Protoss`, `Zerg` |
-| `--games` | 경기 수 |
-| `--min-win-rate` | 통과 기준 승률(0~100). 무승부는 승리로 세지 않습니다. |
-| `--max-game-time` | 한 경기의 게임 속 제한 시간(초). 기본값 1800 |
-| `--maps` | 쓸 맵 이름. 쉼표로 구분 |
-| `--replay-dir` | 경기 다시 보기 파일을 저장할 폴더 |
+결과는 `test_results/terran.json`의 `games[0].result`에서 확인합니다.
+[여러 경기 실행과 승률 판정](docs/README.md#여러-경기-실행과-승률-판정)에는 종족별 실행 방법과 무승부 처리 기준이 있습니다.
+
+## 어떻게 동작하나요?
+
+![게임 상태를 읽고 정찰한 뒤 생산과 전투를 결정해 유닛에 명령하는 과정](docs/images/how-it-works-ko.svg)
+
+여러 유닛을 함께 움직이는 군집 제어를 연구합니다.
+초반에는 [Atlas 공개 경기 48건](docs/ATLAS.md)에서 관찰한 순서로 앞마당, 추출장, 산란못을 준비합니다.
+저그전은 저글링 생산을 늘리고 테란전은 바퀴 소굴을 준비합니다.
+위협이나 확장 지연을 감지하면 기존 운영으로 전환합니다.
+
+일반 경기와 대회에서 이 전략을 기본으로 사용합니다.
+[게임 설정](wicked_zerg_challenger/game_config.py)의 `GameConfig.USE_ATLAS_OPENING`을 `False`로 바꾸면 기존 전략을 사용합니다.
+`train_mode=True`에서는 기존 학습 전략을 유지합니다.
 
 ## 대회용 파일 만들기
 
@@ -115,23 +89,16 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 python create_arena_package.py --output-dir dist --name WickedZergBotPro_Arena.zip --no-open
 ```
 
-`dist` 폴더에 AI Arena에 올릴 ZIP 파일이 생깁니다. 대회 서버에 실제로 접속되는지는 아직 확인하지 못했습니다.
-
-패키지에는 `run.py`, `ladderbots.json`, `requirements.txt`와 [허용 목록](arena_sources.txt)에 있는 봇 모듈과 설정만 포함됩니다. 새 실행 모듈은 `wicked_zerg_challenger/` 기준 상대 경로로 목록에 추가하세요.
+`dist/WickedZergBotPro_Arena.zip`을 생성합니다. AI Arena 서버 접속은 별도 확인이 필요합니다.
+[패키지 구성과 검증](docs/README.md#대회용-패키지)에서 포함 파일과 확인 절차를 볼 수 있습니다.
 
 ## 폴더 안내
 
-| 위치 | 내용 |
-|---|---|
-| [`wicked_zerg_challenger/`](wicked_zerg_challenger/) | 봇 본체. 정찰, 경제, 전투 코드 |
-| [`wicked_zerg_challenger/local_training/`](wicked_zerg_challenger/local_training/) | 학습 코드. 경기 중에 쓰는 생산·경제 코드도 있어 지우면 안 됩니다. |
-| [`wicked_zerg_challenger/tests/`](wicked_zerg_challenger/tests/), [`tests/`](tests/) | 자동 시험. 새 시험은 봇이면 앞쪽, 저장소 관리 도구면 뒤쪽에 넣습니다. |
-| [`rust_accel/`](rust_accel/) | 계산을 빠르게 하는 선택 기능. 없어도 봇은 실행됩니다. |
-| [`run.py`](run.py), [`ladderbots.json`](ladderbots.json) | AI Arena가 봇을 시작할 때 쓰는 파일 |
-| [`scripts/`](scripts/), [`data/`](data/) | 위의 "현재 상태"를 매일 갱신하는 도구와 결과 |
-| [`docs/`](docs/) | [인수인계](docs/handover-claude-code.md), [지운 파일과 옛 브랜치 찾기](docs/BRANCH_POLICY.md) |
-
-"현재 상태"는 매일 오전 3시(한국 시간)에 [자동 시험](.github/workflows/core-readiness.yml)이 모두 통과하면 갱신됩니다. 직접 고치지 마세요.
+| 찾는 내용 | 위치 |
+| --- | --- |
+| 정찰·경제·전투와 학습 코드 | [봇 본체](wicked_zerg_challenger/) · [학습 모듈](wicked_zerg_challenger/local_training/) |
+| 자동 테스트와 검증 도구 | [봇 테스트](wicked_zerg_challenger/tests/) · [저장소 테스트](tests/) · [도구](scripts/) |
+| 개발과 유지보수 | [개발 인수인계](docs/handover-claude-code.md) · [브랜치와 보관 기록](docs/BRANCH_POLICY.md) · [개선 스킬](.agents/skills/sc2-swarm-improve/SKILL.md) |
 
 ## 라이선스
 

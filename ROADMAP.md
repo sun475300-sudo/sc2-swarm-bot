@@ -1,26 +1,52 @@
 # 구현 상태와 남은 일
 
-목표는 Medium AI 상대 승률 90% 이상과 AI Arena 출전입니다.
+목표는 내장 AI의 보통(Medium) 난이도에서 승률 90% 이상을 기록하고 AI Arena에 출전하는 것입니다.
+
+[실전 기록](#실전-검증-현황) · [다음 작업](#남은-일) · [구현 상태](#구현-상태) · [이전 기록](#이전-버전의-실제-경기-기록)
+
+## 실전 검증 현황
+
+2026년 12월 29일에 [`df87785`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/df87785ac34e7c53142fc4f9f60f4b235df0169b)로 내장 AI와 대전했습니다. 아래 표는 이 버전의 확인 범위입니다.
+
+| 상대 | 조건 | 실행 결과 | 다음 확인 사항 |
+| --- | --- | --- | --- |
+| 테란 | Medium · Abyssal Reef LE · 시드 0 | 1경기 완료, 0승 1패 · [보고서](docs/reports/2026-12-29-terran.md) | 첫 확장 지연과 생산 정체 재현 |
+| 프로토스 | Medium | 이 버전의 경기 기록 없음 | 첫 경기 실행과 결과 저장 |
+| 저그 | Medium | 이 버전의 경기 기록 없음 | 첫 경기 실행과 결과 저장 |
+
+[Atlas 리플레이 48건](docs/ATLAS.md)은 초반 전략을 정할 때 참고한 다른 봇의 승리 기록입니다. 이 봇의 승률을 계산할 때는 제외합니다.
+
+## 남은 일
+
+| 순서 | 할 일 | 확인 방법 |
+| --- | --- | --- |
+| 1 | 테란전의 첫 확장과 생산 흐름 확인 | 같은 맵·시드에서 확장 전 자원과 건설 명령을 비교합니다. 9분에 보급 사용량이 43에서 정체된 원인도 확인합니다. |
+| 2 | 나머지 두 종족과 한 경기씩 실행 | 프로토스전과 저그전에서 경기 종료 값과 리플레이 저장을 확인합니다. |
+| 3 | 긴급 방어와 병력 배치 점검 | 위협 단계, 저글링 생산, 가시 촉수 건설, 확장 기지 피해를 함께 기록합니다. [방어 설정](wicked_zerg_challenger/config/unit_configs.py)의 `DefenseConfig`를 검토합니다. |
+| 4 | 종족별 30경기로 승률 측정 | [실행 안내](docs/README.md#여러-경기-실행과-승률-판정)에 따라 버전과 맵을 고정합니다. 종족별 승·패·무와 실행 오류를 나눠 집계합니다. |
+| 5 | 주문 유닛 제어 방식 비교 | [호출부](wicked_zerg_challenger/bot_step_integration.py)의 `SpellcasterAutomation`과 [정의](wicked_zerg_challenger/spellcaster_automation.py)의 `SpellCasterAutomation`이 다릅니다. [현재 처리 경로](wicked_zerg_challenger/spell_unit_manager.py)와 같은 조건에서 비교합니다. |
+| 6 | AI Arena 출전 준비 | 시즌 맵과 서버 접속을 확인합니다. 기존 문서의 프레임당 320ms 제한도 출전 시즌 규정과 대조합니다. [기존 통계 페이지](https://aiarena.net/competitions/stats/3116/overview/winsbytime)의 대상 봇도 확인합니다. |
+
+장기 과제에는 Elite AI 상대 승률 50%, 셀프플레이 학습, Rust 가속 확대와 군집 제어의 드론 관제 연구 적용이 있습니다.
 
 ## 구현 상태
 
-2026-12-25에 코드와 시험을 대조한 결과입니다. "구현"은 코드와 단위 시험이 있다는 뜻이고, 실제 경기에서 효과가 있는지는 확인하지 못했습니다.
+아래 항목은 코드와 테스트에서 확인한 기능입니다. 2026년 12월 25일에는 위협 단계와 긴급 생산의 연결을 복구했습니다. 경기에서의 효과는 개별 실험으로 확인합니다.
 
-| 분야 | 항목 | 상태 | 주요 파일 |
-| --- | --- | --- | --- |
-| 방어 | 일꾼 견제 대응, 드롭 대응, 프록시·올인 감지 | 구현 | `combat_manager.py`, `combat/base_defense.py`, `strategy_manager.py` |
-| 방어 | 위협 단계에 따른 긴급 생산, 스파인 추가, 확장 중단 | 2026-12-25에 복구 | `defense_coordinator.py`, `blackboard.py` |
-| 정찰 | 오버로드·저글링 순찰, 적 빌드 인식, 공중·은폐 경보 | 구현 | `scouting_system.py`, `intel_manager.py` |
-| 경제 | 드론 목표 조절, 종족별 가스 시점, 라바 우선순위, 자원 과잉 방지 | 구현 | `economy_manager.py` |
-| 전투 | 러커·뮤탈 마이크로, 진형, 다방면 공격, 전투 중 프레임 조절 | 구현 | `combat/`, `micro_controller.py` |
-| 학습 | 난이도 자동 조정, 셀프플레이, 계층 강화학습 | 구현. 경기 효과 미확인 | `local_training/`, `difficulty_progression.py` |
-| 학습 | 전투 마이크로에 강화학습 적용 | 꺼져 있음 (`use_rl_micro = False`) | `combat_manager.py` |
-| 구조 | 매니저 등록 방식, 거리 캐시, 주기 상수 | 구현 | `core/`, `utils/` |
-| 대회 | AI Arena 진입점과 업로드 ZIP | 구현. 대회 서버 접속 미확인 | `run.py`, `create_arena_package.py` |
+| 분야 | 확인한 기능 | 주요 파일 |
+| --- | --- | --- |
+| 초반 운영 | Atlas 관찰값을 활용한 종족별 생산 순서, 위협 시 전략 전환 | [오프닝](wicked_zerg_challenger/strategy/atlas_opening.py) · [테스트](wicked_zerg_challenger/tests/test_atlas_opening.py) |
+| 방어 | 일꾼 견제·드롭·프록시·올인 대응, 위협별 긴급 생산과 확장 중단 | [기지 방어](wicked_zerg_challenger/combat/base_defense.py) · [방어 조정](wicked_zerg_challenger/defense_coordinator.py) · [공유 상태](wicked_zerg_challenger/blackboard.py) |
+| 정찰 | 대군주·저글링 순찰, 상대 빌드 인식, 공중·은폐 경보 | [정찰](wicked_zerg_challenger/scouting_system.py) · [정보 분석](wicked_zerg_challenger/intel_manager.py) |
+| 경제 | 일벌레 수, 가스 채취 시점, 애벌레와 자원 분배 | [경제 관리](wicked_zerg_challenger/economy_manager.py) |
+| 전투 | 잠복과 집중 공격, 진형, 다방향 공격, 고급 제어 연속 실패 시 기본 제어 전환 | [전투 관리](wicked_zerg_challenger/combat_manager.py) · [기본 제어](wicked_zerg_challenger/micro_controller.py) · [전환 테스트](wicked_zerg_challenger/tests/test_micro_recovery.py) |
+| 학습 | 난이도 조절, 셀프플레이, 계층 강화학습. 전투 강화학습은 기본 비활성화(`use_rl_micro = False`) | [학습 모듈](wicked_zerg_challenger/local_training/) · [난이도](wicked_zerg_challenger/difficulty_progression.py) |
+| 구조 | 매니저 등록, 거리 캐시와 실행 주기 관리 | [핵심 모듈](wicked_zerg_challenger/core/) · [공통 도구](wicked_zerg_challenger/utils/) |
+| 대회 | AI Arena 진입점과 배포용 ZIP 생성 | [진입점](run.py) · [패키지 생성](create_arena_package.py) |
 
 ## 이전 버전의 실제 경기 기록
 
-2026년 3~5월에 PC에서 내장 AI와 치른 95경기입니다. 기록에 난이도가 없어 난이도별 승률은 알 수 없습니다.
+2026년 3~5월에 PC에서 내장 AI와 치른 95경기입니다. 난이도 기록이 없어 Medium 승률 산정에서 제외합니다.
 
 | 상대 | 승 | 패 | 무 | 승률 |
 | --- | ---: | ---: | ---: | ---: |
@@ -29,18 +55,8 @@
 | 저그 | 6 | 4 | 0 | 60% |
 | 합계 | 17 | 76 | 2 | 18% |
 
-원본은 [정리 전 커밋](https://github.com/sun475300-sudo/sc2-swarm-bot/tree/c28015bba1dc650eb10dc48bb02cb3461ed8901f/data/games)의 `data/games/`와 `wicked_zerg_challenger/data/games/`에 있습니다. 당시 코드에서는 기지 앞 적 병력에 따른 위협 단계가 갱신되지 않았으므로, 지금 버전으로 다시 측정해야 합니다.
+원본은 정리 전 커밋의 [저장소 경기 폴더](https://github.com/sun475300-sudo/sc2-swarm-bot/tree/c28015bba1dc650eb10dc48bb02cb3461ed8901f/data/games)와 [봇 경기 폴더](https://github.com/sun475300-sudo/sc2-swarm-bot/tree/c28015bba1dc650eb10dc48bb02cb3461ed8901f/wicked_zerg_challenger/data/games)에 있습니다. 당시에는 기지 앞 적 병력에 따른 위협 단계가 갱신되지 않았습니다.
 
-`local_training/data/difficulty_progression.json`의 0승 29패(프로토스 Medium)는 승리를 기록하지 못하던 오류가 있을 때 쌓인 값이라 승률로 볼 수 없습니다.
+[난이도 기록](wicked_zerg_challenger/local_training/data/difficulty_progression.json)의 프로토스 Medium 0승 29패는 승리를 기록하지 못하던 시기의 값입니다. 이 수치도 승률 산정에서 제외합니다.
 
-## 남은 일
-
-1. **실제 경기로 다시 측정한다.** 종족별 Medium 한 경기씩 돌려 오류가 없는지 본 뒤, 종족별 30경기로 승률을 잰다. 실행 방법은 [README](README.md#실제-경기-검증)에 있다.
-2. **긴급 방어가 지나치지 않은지 본다.** 복구한 위협 단계 때문에 저글링 긴급 생산과 스파인 건설이 너무 자주 일어나면 `config/unit_configs.py`의 `DefenseConfig` 기준값을 조정한다.
-3. **패배한 경기를 분석한다.** 확장 시점, 드론 수, 남는 자원, 병력 손실, 프레임당 시간(대회 제한 320ms)을 본다.
-4. **주문 유닛 담당을 하나로 정한다.** `bot_step_integration.py`가 `SpellcasterAutomation`을 불러오는데 실제 이름은 `SpellCasterAutomation`이다. 지금은 `spell_unit_manager.py`가 대신 움직인다. 이름을 고치면 두 모듈의 역할이 바뀌므로 경기로 비교하고 정한다.
-5. **AI Arena에 올린다.** 현재 시즌의 맵과 규정을 확인하고 ZIP을 올린다. [이 통계 페이지](https://aiarena.net/competitions/stats/3116/overview/winsbytime)는 내용이 화면에서만 만들어져 자동으로 읽지 못했으므로, 어느 봇의 기록인지 직접 확인해야 한다.
-
-장기 과제: Elite AI 승률 50%, 셀프플레이 학습, Rust 가속 확대, 군집 제어 알고리즘을 드론 관제 연구에 적용.
-
-파일별 구현 지시가 적힌 예전 로드맵 전문은 [정리 전 커밋](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/c28015bba1dc650eb10dc48bb02cb3461ed8901f/ROADMAP.md)에 있습니다.
+파일별 구현 지시는 [이전 로드맵](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/c28015bba1dc650eb10dc48bb02cb3461ed8901f/ROADMAP.md)에서 확인할 수 있습니다.

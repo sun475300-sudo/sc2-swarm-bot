@@ -1,90 +1,76 @@
-# StarCraft II Zerg AI Bot (Swarm Control)
+# Swarm Control · StarCraft II Zerg AI
 
-[한국어](README.md) | **English**
+[한국어](README.md) · **English**　[![Automated tests](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml/badge.svg?branch=main)](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml)
 
-[![Tests](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml/badge.svg)](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml)
+`WickedZergBotPro` is a Python bot that plays Zerg in StarCraft II. It scouts opponents, manages resources, expands, trains units and coordinates attacks.
 
-A program that **plays StarCraft II by itself**. It plays the Zerg race: it scouts, grows its economy, builds an army and fights.
-
-## How does it work?
-
-![How the bot plays](docs/images/how-it-works-en.svg)
-
-StarCraft II is a strategy game in which you gather resources, build bases and armies, and defeat your opponent.
-This bot was made to study **swarm control**: directing dozens or hundreds of units at once. The bot is called `WickedZergBotPro`.
-
-The goals are to win at least 90% of games against the built-in Medium AI, and to enter [AI Arena](https://aiarena.net), a competition between bots.
+[Quick start](#getting-started) · [Run a match](#measuring-the-win-rate) · [Build the ZIP](#building-the-competition-file) · [Documentation in Korean](docs/README.md)
 
 ## Current status
 
-- The latest automated test results are in the [Korean README](README.md#현재-상태), which is updated daily. The same data is in [readiness.json](data/reports/readiness.json).
-- The win rate of the current version has not been measured yet.
-- Match records of an older version and the remaining work are in [ROADMAP.md](ROADMAP.md) (Korean).
+| Evidence | What it shows |
+| --- | --- |
+| [Automated checks](README.md#현재-상태) · [JSON](data/reports/readiness.json) | GitHub Actions checks the code and builds the competition package. Each result identifies the revision tested. |
+| [Terran match](docs/reports/2026-12-29-terran.md) · [Benchmark JSON](data/reports/medium-terran.json) | On 2026-12-29, [`df87785`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/df87785ac34e7c53142fc4f9f60f4b235df0169b) lost to the built-in Medium Terran AI on Abyssal Reef LE. The bot surrendered at 15:00 in game. |
+
+The [roadmap](ROADMAP.md) targets a win rate of at least 90% against the built-in Medium AI and participation in [AI Arena](https://aiarena.net). One match is too small a sample to assess that target.
 
 ## Getting started
 
-You need [Git](https://git-scm.com/downloads) and [Python 3.11](https://www.python.org/downloads/). **Steps 1 to 3 work without the game.**
-
-### 1. Download
+Install [Git](https://git-scm.com/downloads), [Python 3.11](https://www.python.org/downloads/) and pnpm. The automated tests run without StarCraft II.
 
 ```bash
 git clone https://github.com/sun475300-sudo/sc2-swarm-bot.git
 cd sc2-swarm-bot
 ```
 
-### 2. Install
-
-**Windows (PowerShell)**
+**Windows PowerShell**
 
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
 ```
 
-**Mac, Linux**
+**macOS and Linux**
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
+```
+
+From the repository root, with the virtual environment active, run the following commands.
+
+```bash
 python -m pip install -r requirements-dev.txt
+pnpm test
 ```
-
-### 3. Check the installation
-
-```bash
-python -m pytest
-```
-
-It worked if the last line shows `passed` and no `failed`.
-
-### 4. Watch one game
-
-Install StarCraft II, get the maps from [Blizzard's page](https://github.com/Blizzard/s2client-proto#downloads) and put them in the `Maps` folder of the game.
-
-```bash
-cd wicked_zerg_challenger
-python run_single_game.py --map AbyssalReefLE --enemy-race Terran --difficulty Easy
-```
-
-On Windows the game folder is found automatically. If it is not found, or on another system, set the `SC2PATH` environment variable to the game folder.
 
 ## Measuring the win rate
 
-This plays several games in a row. With `--dry-run` it only prints the plan and does not start the game. Run it from the top folder of the repository.
+Install StarCraft II and a compatible map from [Blizzard's downloads](https://github.com/Blizzard/s2client-proto#downloads). Set `SC2PATH` to the game directory containing `Versions` and `Maps` if detection fails. On Linux, the engine may look for lowercase `maps`. See the [Linux setup](docs/README.md#linux에서-맵을-찾지-못할-때).
+
+Run one game against Medium Terran. Append `--dry-run` to preview the match without launching the game or saving results.
 
 ```bash
-python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --games 10 --min-win-rate 90 --output data/reports/medium-terran.json --dry-run
+python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --maps AbyssalReefLE --games 1 --seed 0 --output test_results/terran.json --replay-dir test_results/replays
 ```
 
+Read `games[0].result` for the outcome. With no minimum win rate, `status: passed` means every scheduled game completed without an execution error. For a series, change `--games` and set `--min-win-rate 90` to enforce a 90% target. Ties count as completed games. Execution errors fail the run.
+
 | Option | Meaning |
-|---|---|
-| `--opponent` | Enemy race: `Terran`, `Protoss` or `Zerg` |
-| `--games` | Number of games |
-| `--min-win-rate` | Win rate needed to pass (0 to 100). Ties do not count as wins. |
-| `--max-game-time` | Limit per game in in-game seconds. Default 1800 |
-| `--maps` | Map names, separated by commas |
-| `--replay-dir` | Folder for saving replays |
+| --- | --- |
+| `--opponent` | `Terran`, `Protoss` or `Zerg` |
+| `--games` | Games per race and difficulty combination |
+| `--maps` | Comma-separated maps, played in rotation |
+| `--seed` | Seed for the first game, incremented for each subsequent game |
+| `--max-game-time` | In-game time limit in seconds, default 1,800 |
+| `--replay-dir` | Destination for replays. Use separate directories for successive runs. |
+
+## How does it work?
+
+![From observation and scouting to strategy and unit commands](docs/images/how-it-works-en.svg)
+
+The bot studies swarm control by coordinating many units at once. The default opening uses timings observed in [48 public Atlas wins](docs/ATLAS.md). It falls back to the standard strategy under pressure or when expansion is delayed. Set `GameConfig.USE_ATLAS_OPENING` to `False` in [game_config.py](wicked_zerg_challenger/game_config.py) to disable it. Training keeps its own strategy.
 
 ## Building the competition file
 
@@ -92,19 +78,16 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 python create_arena_package.py --output-dir dist --name WickedZergBotPro_Arena.zip --no-open
 ```
 
-This creates the ZIP file for AI Arena in the `dist` folder. Connecting to the competition server has not been tested yet.
+The package is written to `dist/WickedZergBotPro_Arena.zip`. The build checks the [file list](arena_sources.txt). Competition server connectivity remains unverified.
 
 ## Folders
 
-| Location | Contents |
-|---|---|
-| [`wicked_zerg_challenger/`](wicked_zerg_challenger/) | The bot: scouting, economy and combat |
-| [`wicked_zerg_challenger/local_training/`](wicked_zerg_challenger/local_training/) | Training code. It also holds production and economy code used during games, so do not delete it. |
-| [`wicked_zerg_challenger/tests/`](wicked_zerg_challenger/tests/), [`tests/`](tests/) | Automated tests. Put new bot tests in the first folder and repository tool tests in the second. |
-| [`rust_accel/`](rust_accel/) | Optional speed-up. The bot runs without it. |
-| [`run.py`](run.py), [`ladderbots.json`](ladderbots.json) | Files AI Arena uses to start the bot |
-| [`scripts/`](scripts/), [`data/`](data/) | Tools and results for the daily status update |
-| [`docs/`](docs/) | Handover notes and archive guide (Korean) |
+| Area | Location |
+| --- | --- |
+| Bot and training | [Bot](wicked_zerg_challenger/) · [Training and shared runtime modules](wicked_zerg_challenger/local_training/) · [Optional Rust acceleration](rust_accel/) |
+| Tests | [Bot tests](wicked_zerg_challenger/tests/) · [Repository tests](tests/) |
+| Competition | [Entry point](run.py) · [Bot configuration](ladderbots.json) |
+| Maintenance | [Scripts](scripts/) · [Reports](data/reports/) · [Branch history](docs/BRANCH_POLICY.md) |
 
 ## License
 

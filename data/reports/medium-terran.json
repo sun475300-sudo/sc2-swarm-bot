@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "timestamp": "2026-12-29T01:56:02.240569+00:00",
+  "finished_at": "2026-12-29T02:01:02.016257+00:00",
+  "evidence": "real_game",
+  "status": "passed",
+  "total_games": 1,
+  "wins": 0,
+  "losses": 1,
+  "ties": 0,
+  "errors": 0,
+  "completed_games": 1,
+  "win_rate": 0.0,
+  "source_commit": "df87785ac34e7c53142fc4f9f60f4b235df0169b",
+  "source_dirty": false,
+  "packages": {
+    "burnysc2": "7.3.0",
+    "s2clientprotocol": "5.0.17.98745.0",
+    "numpy": "2.6.0"
+  },
+  "min_win_rate": null,
+  "gate_passed": true,
+  "total_time_minutes": 4.996,
+  "gpu": "CPU",
+  "settings": {
+    "opponent": "Terran",
+    "difficulty": "Medium",
+    "maps": [
+      "AbyssalReefLE"
+    ],
+    "games_per_matchup": 1,
+    "initial_random_seed": 0,
+    "max_game_time_seconds": 1800,
+    "train_mode": false
+  },
+  "by_race": {
+    "Terran": {
+      "wins": 0,
+      "losses": 1,
+      "ties": 0,
+      "errors": 0,
+      "completed_games": 1,
+      "win_rate": 0.0
+    }
+  },
+  "by_difficulty": {
+    "Medium": {
+      "wins": 0,
+      "losses": 1,
+      "ties": 0,
+      "errors": 0,
+      "completed_games": 1,
+      "win_rate": 0.0
+    }
+  },
+  "games": [
+    {
+      "map": "AbyssalReefLE",
+      "race": "Terran",
+      "difficulty": "Medium",
+      "random_seed": 0,
+      "game_time_limit": 1800,
+      "replay_path": null,
+      "result": "LOSS",
+      "won": false,
+      "time_seconds": 299.766
+    }
+  ]
+}

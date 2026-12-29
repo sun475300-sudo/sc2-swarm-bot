@@ -13,9 +13,11 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+KST = timezone(timedelta(hours=9))
+REPOSITORY = "https://github.com/sun475300-sudo/sc2-swarm-bot"
 START = "<!-- VERIFIED-STATUS:START -->"
 END = "<!-- VERIFIED-STATUS:END -->"
 COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
@@ -174,50 +176,59 @@ def benchmark_summary(path: Path | None, source_commit: str, checked_at: str) ->
     }
 
 
+def revision(commit: str, timestamp: str) -> str:
+    checked_at = datetime.fromisoformat(timestamp).astimezone(KST)
+    return (
+        f"[`{commit[:12]}`]({REPOSITORY}/commit/{commit}) · {checked_at:%Y-%m-%d %H:%M}"
+    )
+
+
+def match_rows(games: dict) -> list[str]:
+    if games["status"] == "unverified":
+        return ["| 실제 SC2 경기 | 등록된 경기 기록 없음 | — |"]
+
+    if games["source_dirty"]:
+        label = "미커밋 변경 포함"
+    elif games["status"] == "current":
+        label = "테스트와 같은 커밋"
+    else:
+        label = "이전 커밋"
+    record = (
+        f"{games['completed_games']:,}경기 완료 · {games['wins']:,}승 "
+        f"{games['losses']:,}패 {games['ties']:,}무 · 오류 {games['errors']:,}건"
+    )
+    source = revision(games["source_commit"], games["finished_at"])
+    execution = "경기 오류" if games["errors"] else "경기 실행 완료"
+    target = games["min_win_rate"]
+    if target is None:
+        verdict = "승률 기준 미설정"
+    else:
+        passed = games["win_rate"] >= target
+        verdict = f"승률 {target:g}% 기준 {'통과' if passed else '미달'}"
+    return [
+        f"| 실제 SC2 경기 ({label}) | {record} | {source} |",
+        "",
+        f"{execution} · {verdict} · 이 표본의 승률 {games['win_rate']:.1f}%",
+    ]
+
+
 def render(status: dict) -> str:
     tests = status["unit_tests"]
+    counts = (
+        f"{tests['passed']:,} 통과 · {tests['failures']:,} 실패 · "
+        f"{tests['errors']:,} 오류 · {tests['skipped']:,} 건너뜀 (총 {tests['tests']:,}건)"
+    )
+    source = revision(status["source_commit"], status["checked_at"])
     lines = [
         START,
         "",
-        f"검증 시각: {status['checked_at']} · 소스: `{status['source_commit'][:12]}`",
+        "| 검증 항목 | 결과 | 대상 커밋 · 한국 시간 |",
+        "|:---|:---|:---|",
+        f"| 봇·도구 테스트 | {counts} | {source} |",
+        *match_rows(status["real_games"]),
         "",
-        "| 검증 항목 | 결과 |",
-        "|:---|:---|",
-        f"| 봇·도구 테스트 | {tests['passed']} 통과 / {tests['failures']} 실패 / {tests['errors']} 오류 / {tests['skipped']} 건너뜀 (총 {tests['tests']}) |",
+        END,
     ]
-    games = status["real_games"]
-    if games["status"] == "unverified":
-        lines.append(
-            "| 실제 SC2 경기 | 미검증 — 실제 경기 결과가 제공되지 않았습니다 |"
-        )
-    else:
-        label = (
-            "현재 커밋·깨끗한 소스"
-            if games["status"] == "current"
-            else "이전 커밋 또는 수정된 소스의 기록"
-        )
-        lines.append(
-            f"| 실제 SC2 경기 | {label}: {games['wins']}승 {games['losses']}패 {games['ties']}무, 오류 {games['errors']}건 · 완료 {games['completed_games']}경기 · 승률 {games['win_rate']:.1f}% |"
-        )
-        execution = "경기 오류" if games["errors"] else "경기 실행 완료"
-        if games["min_win_rate"] is None:
-            verdict = "승률 기준 미설정"
-        else:
-            passed = games["win_rate"] >= games["min_win_rate"]
-            verdict = (
-                f"승률 {games['min_win_rate']:g}% 기준 {'통과' if passed else '미달'}"
-            )
-        lines.append(
-            f"| 경기 판정 | {execution} · {verdict} · 소스 `{games['source_commit'][:12]}` · {games['finished_at']} |"
-        )
-    lines.extend(
-        [
-            "",
-            "단위 테스트 통과와 실제 경기 승률은 별도 결과입니다. 대회 승리를 보장하지 않습니다.",
-            "",
-            END,
-        ]
-    )
     return "\n".join(lines)
 
 

@@ -258,3 +258,30 @@ def test_no_minimum_is_not_a_win_rate_pass(tmp_path):
     assert main(args + ["--benchmark", str(write_report(tmp_path, report))]) == 0
     assert "경기 실행 완료 · 승률 기준 미설정" in readme.read_text()
     assert "기준 통과" not in readme.read_text()
+
+
+def test_previous_match_and_current_checks_have_distinct_commits_and_korean_times(
+    tmp_path,
+):
+    args, readme, _ = publish_args(tmp_path)
+    report = real_report()
+    report["source_commit"] = "b" * 40
+    report["finished_at"] = "2026-10-30T11:30:00+00:00"
+    assert main(args + ["--benchmark", str(write_report(tmp_path, report))]) == 0
+    rows = readme.read_text().splitlines()
+    tests = next(line for line in rows if "봇·도구 테스트" in line)
+    games = next(line for line in rows if "실제 SC2 경기" in line)
+    assert "한국 시간" in readme.read_text()
+    assert f"/commit/{COMMIT}" in tests and "2026-10-30 21:00" in tests
+    assert "이전 커밋" in games
+    assert f"/commit/{report['source_commit']}" in games
+    assert "2026-10-30 20:30" in games
+
+
+def test_dirty_game_is_labeled_even_when_commit_matches(tmp_path):
+    args, readme, _ = publish_args(tmp_path)
+    report = real_report()
+    report["source_dirty"] = True
+    assert main(args + ["--benchmark", str(write_report(tmp_path, report))]) == 0
+    assert "미커밋 변경 포함" in readme.read_text()
+    assert "이전 커밋" not in readme.read_text()
