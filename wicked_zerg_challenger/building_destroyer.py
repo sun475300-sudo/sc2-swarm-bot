@@ -4,7 +4,7 @@
 적 건물을 효율적으로 파괴하여 빠르게 게임을 끝냅니다.
 
 핵심 기능:
-1. 시야에 보이는 모든 건물을 동시 공격 (병력 분산)
+1. 승리 푸시 중 임무가 없는 병력으로 최대 두 건물 공격
 2. 건물 우선순위 (타운홀 > 생산 건물 > 방어 건물 > 기타)
 3. 빠른 게임 종료를 위한 공격적 병력 배분
 """
@@ -16,6 +16,7 @@ from sc2.ids.unit_typeid import UnitTypeId
 from sc2.position import Point2
 from sc2.unit import Unit
 
+from unit_authority_manager import can_join_combat
 from utils.logger import get_logger
 
 logger = logging.getLogger("BuildingDestroyer")
@@ -106,15 +107,13 @@ class BuildingDestroyer:
             pass
 
     async def _distribute_attack_forces(self):
-        """
-        병력을 여러 건물에 분산 배치
+        """전투 관리자가 승리 푸시를 선언한 뒤 남은 병력만 배정한다."""
+        combat = getattr(self.bot, "combat", None)
+        if not getattr(combat, "_victory_push_active", False) or getattr(
+            combat, "_base_defense_active", False
+        ):
+            return
 
-        핵심 아이디어:
-        1. 현재 보이는 모든 건물을 우선순위 정렬
-        2. 병력을 균등 분배하여 동시 공격
-        3. 각 건물당 최소 3유닛 배정
-        """
-        # 공격 가능한 유닛
         attack_units = self._get_available_attack_units()
 
         if not attack_units.exists:
@@ -182,7 +181,18 @@ class BuildingDestroyer:
             UnitTypeId.ULTRALISK,
         }
 
-        return self.bot.units.filter(lambda u: u.type_id in combat_types)
+        commanded = getattr(self.bot, "unit_tags_received_action", set())
+        board = getattr(self.bot, "blackboard", None)
+        defenders = board.get("defense_unit_tags", set()) if board else set()
+        harassers = getattr(self.bot.combat, "harass_units", set())
+        return self.bot.units.filter(
+            lambda u: u.type_id in combat_types
+            and u.is_idle
+            and u.tag not in commanded
+            and u.tag not in defenders
+            and u.tag not in harassers
+            and can_join_combat(self.bot, u.tag)
+        )
 
     def _get_prioritized_buildings(self) -> List[Unit]:
         """

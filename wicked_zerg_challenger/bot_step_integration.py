@@ -935,14 +935,6 @@ class BotStepIntegrator:
                     if error_handler.debug_mode:
                         raise
 
-            # *** Building Destroyer (건물 파괴 전문) ***
-            if hasattr(self.bot, "building_destroyer") and self.bot.building_destroyer:
-                try:
-                    await self.bot.building_destroyer.on_step(iteration)
-                except Exception as e:
-                    if error_handler.debug_mode:
-                        raise
-
             # *** Runtime Self-Healing (실행 중 자동 복구) ***
             if hasattr(self.bot, "self_healing") and self.bot.self_healing:
                 try:
@@ -2490,6 +2482,13 @@ class BotStepIntegrator:
 
             # NOTE: Scouting과 Creep Manager는 이미 위에서 실행됨 (Line 303, 306)
             # 중복 실행 방지를 위해 제거됨 (2026-01-25)
+
+            # 대기 중인 병력에만 명령을 내릴 수 있도록 전투·정찰 처리 후 실행한다.
+            await self._safe_manager_step(
+                getattr(self.bot, "building_destroyer", None),
+                iteration,
+                "BuildingDestroyer",
+            )
 
             # 13.5 * Game Data Logger (Phase 22 - 매 프레임 데이터 수집) *
             if hasattr(self.bot, "game_data_logger") and self.bot.game_data_logger:

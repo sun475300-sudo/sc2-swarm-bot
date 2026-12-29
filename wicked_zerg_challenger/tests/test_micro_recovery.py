@@ -57,6 +57,23 @@ def game(monkeypatch):
     return step, errors
 
 
+async def test_building_cleanup_runs_after_combat_and_micro_orders(game):
+    step, errors = game
+    calls = []
+    step.bot.combat = SimpleNamespace(
+        on_step=AsyncMock(side_effect=lambda _: calls.append("combat"))
+    )
+    step.bot.micro_v3.on_step = AsyncMock(side_effect=lambda _: calls.append("micro"))
+    step.bot.building_destroyer = SimpleNamespace(
+        on_step=AsyncMock(side_effect=lambda _: calls.append("cleanup"))
+    )
+
+    await step.execute_game_logic(8)
+
+    assert calls == ["combat", "micro", "cleanup"]
+    assert not errors.error_counts["GameLogic"]
+
+
 async def test_successful_updates_break_the_failure_streak(game):
     step, errors = game
     micro = step.bot.micro_v3
