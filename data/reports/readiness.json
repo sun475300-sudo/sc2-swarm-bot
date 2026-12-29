@@ -1,17 +1,29 @@
 {
   "schema_version": 1,
-  "checked_at": "2026-12-29T01:42:02.747950+00:00",
-  "source_commit": "009604fcb068e01bf66f50a927b1896dc823b51b",
+  "checked_at": "2026-12-29T02:18:29.263425+00:00",
+  "source_commit": "21ec48898febb78b6c09c4ccf2ac4be121c34b07",
   "unit_tests": {
-    "tests": 1322,
+    "tests": 1324,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "passed": 1322,
+    "passed": 1324,
     "status": "passed"
   },
   "real_games": {
-    "status": "unverified",
-    "reason": "No real-game benchmark was supplied"
+    "status": "historical",
+    "source_commit": "df87785ac34e7c53142fc4f9f60f4b235df0169b",
+    "source_dirty": false,
+    "timestamp": "2026-12-29T01:56:02.240569+00:00",
+    "finished_at": "2026-12-29T02:01:02.016257+00:00",
+    "total_games": 1,
+    "completed_games": 1,
+    "wins": 0,
+    "losses": 1,
+    "ties": 0,
+    "errors": 0,
+    "win_rate": 0.0,
+    "min_win_rate": null,
+    "gate_passed": true
   }
 }
