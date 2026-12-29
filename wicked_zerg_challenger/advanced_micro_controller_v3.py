@@ -1189,15 +1189,10 @@ class AdvancedMicroControllerV3:
             except (AttributeError, RuntimeError, TypeError) as e:
                 get_logger("MicroV3.do_actions").debug("bot.do action failed: %s", e)
 
-    async def on_step(self, iteration: int):
-        """
-        Main update loop.
-
-        Args:
-            iteration: Current game iteration
-        """
+    async def on_step(self, iteration: int) -> bool:
+        """Return False when throttled so a skipped frame cannot break a failure streak."""
         if iteration - self.last_update < self.update_interval:
-            return
+            return False
 
         self.last_update = iteration
         current_time = self.bot.time
@@ -1222,6 +1217,7 @@ class AdvancedMicroControllerV3:
         # Cleanup dead assignments
         if iteration % 44 == 0:  # Every ~2 seconds
             self._cleanup_dead_units()
+        return True
 
     def _available_units(self, unit_type):
         units = self.bot.units(unit_type)

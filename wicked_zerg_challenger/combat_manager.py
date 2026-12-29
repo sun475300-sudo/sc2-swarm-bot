@@ -3823,7 +3823,10 @@ class CombatManager:
                 alive_tags = {b.tag for b in banelings}
                 self.baneling_tactics.clear_dead_mines(alive_tags)
 
-            # BurrowController로 기본 잠복 처리 (전투 중)
+            # 고급 제어가 동작하는 동안 기본 제어의 잠복 명령과 겹치지 않게 한다.
+            if getattr(self.bot, "micro_v3", None):
+                return
+
             if hasattr(self.bot, "micro") and self.bot.micro:
                 if hasattr(self.bot.micro, "burrow_controller"):
 

@@ -195,7 +195,7 @@ def get_all_manager_configs():
         ManagerConfig(
             name="MicroController",
             module_path="micro_controller",
-            class_name="StutterStepKiting",
+            class_name="BoidsController",
             attribute_name="micro",
             priority=ManagerPriority.LOW,
         ),

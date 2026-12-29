@@ -373,6 +373,7 @@ class BotStepIntegrator:
         )
         self._managers_initialized = False
         self._logic_tracker = LogicActivityTracker()
+        self._micro_v3_failures = 0
 
         # 건물 배치 헬퍼
         if BuildingPlacementHelper:
@@ -2375,43 +2376,7 @@ class BotStepIntegrator:
                 if hasattr(self.bot.micro, "set_focus_mode"):
                     self.bot.micro.set_focus_mode(is_focused)
 
-            # * MicroV3가 활성이면 Boids Micro 스킵 (명령 덮어쓰기 방지) *
-            if not (hasattr(self.bot, "micro_v3") and self.bot.micro_v3):
-                await self._safe_manager_step(self.bot.micro, iteration, "Micro")
-
-            # 10.1 *** Advanced Micro Controller V3 (Phase 15 - 고급 마이크로) ***
-            if hasattr(self.bot, "micro_v3") and self.bot.micro_v3:
-                start_time = self._logic_tracker.start_logic("MicroV3")
-                try:
-                    await self.bot.micro_v3.on_step(iteration)
-
-                    # Log micro status every 60 seconds
-                    if iteration % 1320 == 0:  # ~60 seconds at 22 FPS
-                        status = self.bot.micro_v3.get_status()
-                        self.logger.info(
-                            f"[MICRO_V3] Ravagers: {status.get('ravager_cooldowns', 0)}, "
-                            f"Lurkers burrowed: {status.get('lurker_burrowed', 0)}, "
-                            f"Focus fire: {status.get('focus_fire_assignments', 0)} assignments"
-                        )
-                except Exception as e:
-                    if error_handler.debug_mode:
-                        raise
-                    else:
-                        error_handler.error_counts["MicroV3"] = (
-                            error_handler.error_counts.get("MicroV3", 0) + 1
-                        )
-                        if (
-                            error_handler.error_counts["MicroV3"]
-                            <= error_handler.max_error_logs
-                        ):
-                            self.logger.error(f"[ERROR] MicroV3 error: {e}")
-                        if error_handler.error_counts.get("MicroV3", 0) >= 5:
-                            self.logger.info(
-                                "[RECOVERY] MicroV3 disabled after 5 consecutive errors"
-                            )
-                            self.bot.micro_v3 = None
-                finally:
-                    self._logic_tracker.end_logic("MicroV3", start_time)
+            await self._step_micro(iteration)
 
             # 10.5 Advanced Scouting V2 (Phase 10)
             # * REMOVED: 0.061에서 이미 실행됨 (중복 호출 방지) *
@@ -2694,6 +2659,53 @@ class BotStepIntegrator:
                 await client.debug_send()
         except (AttributeError, TypeError, RuntimeError) as e:
             self.logger.warning(f"[BotStepIntegrator] Debug display suppressed: {e}")
+
+    async def _step_micro(self, iteration: int) -> None:
+        micro = getattr(self.bot, "micro_v3", None)
+        if not micro:
+            await self._safe_manager_step(
+                getattr(self.bot, "micro", None), iteration, "Micro"
+            )
+            return
+
+        start_time = self._logic_tracker.start_logic("MicroV3")
+        success = False
+        try:
+            updated = await micro.on_step(iteration)
+            success = True
+            if updated:
+                self._micro_v3_failures = 0
+        except Exception as exc:
+            if error_handler.debug_mode:
+                raise
+            # 경기 간 누적 오류는 로그 제한에만 사용한다.
+            error_handler.error_counts["MicroV3"] += 1
+            if error_handler.error_counts["MicroV3"] <= error_handler.max_error_logs:
+                self.logger.error(f"[ERROR] MicroV3 error: {exc}")
+            self._micro_v3_failures += 1
+            if self._micro_v3_failures >= 5:
+                self.logger.info(
+                    "[RECOVERY] MicroV3 disabled after 5 consecutive errors"
+                )
+                self.bot.micro_v3 = None
+        finally:
+            self._logic_tracker.end_logic("MicroV3", start_time, success)
+
+        if success and iteration % 1320 == 0:
+            self._log_micro_status(micro)
+
+    def _log_micro_status(self, micro) -> None:
+        try:
+            status = micro.get_status()
+            self.logger.info(
+                f"[MICRO_V3] Ravagers: {status.get('ravager_cooldowns', 0)}, "
+                f"Lurkers burrowed: {status.get('lurker_burrowed', 0)}, "
+                f"Focus fire: {status.get('focus_fire_assignments', 0)} assignments"
+            )
+        except Exception as exc:
+            if error_handler.debug_mode:
+                raise
+            self.logger.warning(f"MicroV3 status unavailable: {exc}")
 
     async def _safe_manager_step(
         self, manager, iteration: int, label: str, method_name: str = "on_step"
