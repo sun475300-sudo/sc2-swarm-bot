@@ -7,14 +7,41 @@ Expansion Manager Module
 
 import logging
 
+from config.unit_configs import EconomyConfig
+
 logger = logging.getLogger("ExpansionManager")
 
 try:
+    from sc2.ids.ability_id import AbilityId
     from sc2.ids.unit_typeid import UnitTypeId
 except ImportError:
 
+    class AbilityId:
+        ZERGBUILD_EXTRACTOR = "ZERGBUILD_EXTRACTOR"
+
     class UnitTypeId:
         HATCHERY = "HATCHERY"
+        EXTRACTOR = "EXTRACTOR"
+
+
+def can_start_extractor(bot, gas_count: int) -> bool:
+    """추가 가스는 일꾼 수와 앞서 배정한 건설 명령을 함께 확인한다."""
+    if getattr(bot, "already_pending", lambda _: 0)(UnitTypeId.EXTRACTOR):
+        return False
+    actions = getattr(bot, "actions", ())
+    if isinstance(actions, (list, tuple)) and any(
+        getattr(action, "ability", None) == AbilityId.ZERGBUILD_EXTRACTOR
+        for action in actions
+    ):
+        return False
+    if not gas_count:
+        return True
+    required = (
+        EconomyConfig.SECOND_GAS_WORKERS
+        if gas_count == 1
+        else EconomyConfig.THIRD_GAS_WORKERS
+    )
+    return bot.workers.amount >= required
 
 
 def can_expand_safely(resilience) -> tuple:

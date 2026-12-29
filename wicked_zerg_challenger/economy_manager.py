@@ -32,6 +32,7 @@ except ImportError:  # Fallbacks for tooling environments
 
 from config.unit_configs import EconomyConfig
 from local_training.economy_combat_balancer import EconomyCombatBalancer
+from local_training.production.expansion_manager import can_start_extractor
 
 from utils.distance_cache import DistanceCache
 from utils.game_constants import EconomyConstants, GameFrequencies
@@ -1057,17 +1058,11 @@ class EconomyManager:
 
         return True
 
-    def _should_block_extra_gas_before_third(self) -> bool:
-        gas_buildings = getattr(self.bot, "gas_buildings", None)
-        already_pending = getattr(self.bot, "already_pending", lambda unit_type: 0)
-        try:
-            base_count = self._ready_base_count()
-            gas_count = int(getattr(gas_buildings, "amount", 0) or 0)
-            pending_gas = int(already_pending(UnitTypeId.EXTRACTOR) or 0)
-        except (TypeError, ValueError):
-            return False
-
-        return base_count < 3 and gas_count + pending_gas >= 1
+    def _should_delay_extractor(self) -> bool:
+        gas_count = getattr(getattr(self.bot, "gas_buildings", None), "amount", 0)
+        if self._ready_base_count() < 3 and gas_count:
+            return True
+        return not can_start_extractor(self.bot, gas_count)
 
     async def _dump_larva_into_army(self) -> bool:
         """Spend available larva on the best currently affordable army unit."""
@@ -3347,7 +3342,7 @@ class EconomyManager:
 
             if self._should_reserve_opening_hatchery(require_mineral_floor=False):
                 return
-            if self._should_block_extra_gas_before_third():
+            if self._should_delay_extractor():
                 return
             if self._should_reserve_followup_expansion():
                 return
@@ -3408,7 +3403,7 @@ class EconomyManager:
             worker_count, require_mineral_floor=False
         ):
             return
-        if self._should_block_extra_gas_before_third():
+        if self._should_delay_extractor():
             return
         if self._should_reserve_followup_expansion(worker_count):
             return

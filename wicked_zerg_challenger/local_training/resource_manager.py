@@ -13,6 +13,9 @@ Features:
 import logging
 from typing import Dict, List
 
+from config.unit_configs import EconomyConfig
+from local_training.production.expansion_manager import can_start_extractor
+
 logger = logging.getLogger("ResourceManager")
 
 try:
@@ -50,8 +53,8 @@ class ResourceManager:
 
         # Gas timing thresholds
         self.first_gas_timing = 17  # Worker count for first gas
-        self.second_gas_timing = 24  # Worker count for second gas
-        self.third_gas_timing = 40  # Worker count for third gas
+        self.second_gas_timing = EconomyConfig.SECOND_GAS_WORKERS
+        self.third_gas_timing = EconomyConfig.THIRD_GAS_WORKERS
 
         # Update tracking
         self.last_update = 0
@@ -346,18 +349,16 @@ class ResourceManager:
         desired_extractors = min(desired_extractors, max_extractors)
 
         # Build extractor if needed
-        pending = (
-            self.bot.already_pending(UnitTypeId.EXTRACTOR)
-            if hasattr(self.bot, "already_pending")
-            else 0
-        )
-        if self._should_delay_extractor(extractor_count, pending):
+        if extractor_count >= desired_extractors or self._should_delay_extractor(
+            extractor_count
+        ):
             return
-        if extractor_count + pending < desired_extractors:
-            if self.bot.can_afford(UnitTypeId.EXTRACTOR):
-                await self._build_extractor()
+        if can_start_extractor(self.bot, extractor_count) and self.bot.can_afford(
+            UnitTypeId.EXTRACTOR
+        ):
+            await self._build_extractor()
 
-    def _should_delay_extractor(self, extractor_count: int, pending: int) -> bool:
+    def _should_delay_extractor(self, extractor_count: int) -> bool:
         """Keep gas behind natural and third Hatchery progress."""
         townhalls = getattr(self.bot, "townhalls", None)
         try:
@@ -373,9 +374,7 @@ class ResourceManager:
 
         if base_count < 2 and pending_hatch == 0:
             return True
-        if base_count < 3 and extractor_count + pending >= 1:
-            return True
-        return False
+        return base_count < 3 and extractor_count >= 1
 
     async def _build_extractor(self) -> None:
         """Build extractor on nearest available geyser."""

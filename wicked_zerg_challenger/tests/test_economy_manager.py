@@ -1019,6 +1019,44 @@ class TestEconomyManager(unittest.TestCase):
         self.bot.can_afford.assert_not_called()
         self.bot.do.assert_not_called()
 
+    def _gas_expansion(self, workers, gas, pending=0):
+        import asyncio
+        from unittest.mock import MagicMock
+
+        self.bot.time = 430
+        self.bot.workers.amount = workers
+        self.bot.can_afford = Mock(return_value=True)
+        self.bot.townhalls.ready = MagicMock(amount=4)
+        self.bot.townhalls.ready.__iter__.return_value = iter([Mock()])
+        self.bot.gas_buildings.amount = gas
+        self.bot.gas_buildings.closer_than.return_value = MagicMock(exists=False)
+        self.bot.already_pending.side_effect = lambda kind: (
+            pending if kind == UnitTypeId.EXTRACTOR else 0
+        )
+        geysers = MagicMock(amount=1)
+        geysers.__iter__.return_value = iter([Mock()])
+        self.bot.vespene_geyser.closer_than.return_value = geysers
+        asyncio.run(self.manager._optimize_gas_timing())
+
+    def test_late_gas_timing_spares_small_mineral_line(self):
+        self._gas_expansion(workers=11, gas=4)
+        self.bot.do.assert_not_called()
+
+    def test_pending_extractor_blocks_another_timed_order(self):
+        self._gas_expansion(workers=50, gas=3, pending=1)
+        self.bot.do.assert_not_called()
+
+    def test_extractor_already_ordered_this_step_blocks_second_builder(self):
+        from sc2.ids.ability_id import AbilityId
+
+        self.bot.actions = [Mock(ability=AbilityId.ZERGBUILD_EXTRACTOR)]
+        self._gas_expansion(workers=50, gas=3)
+        self.bot.do.assert_not_called()
+
+    def test_recovered_mineral_line_unlocks_timed_extractor(self):
+        self._gas_expansion(workers=40, gas=2)
+        self.bot.do.assert_called_once()
+
     def test_extra_gas_blocked_before_third_base(self):
         """After first gas, extractor count is capped until a third base exists."""
         self.bot.time = 170

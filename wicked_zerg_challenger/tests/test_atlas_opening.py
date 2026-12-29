@@ -362,6 +362,24 @@ def test_terran_warren_follows_fourth_base(bot):
     assert bot.build.await_args.args == (Unit.ROACHWARREN,)
 
 
+@pytest.mark.parametrize(
+    "workers,existing,allowed",
+    [(16, 1, False), (24, 1, True), (27, 2, False), (40, 2, True)],
+)
+def test_atlas_gas_expansion_requires_mineral_workers(bot, workers, existing, allowed):
+    bot.enemy_race = Race.Zerg
+    bot.state.game_loop = round(342 * 22.4)
+    bot.workers = Units((piece(Unit.DRONE, i) for i in range(100, 100 + workers)), bot)
+    bot.townhalls.extend(piece(Unit.HATCHERY, i) for i in (4, 5, 6))
+    bot.structures.append(piece(Unit.EVOLUTIONCHAMBER, 10))
+    bot.structures.extend(piece(Unit.EXTRACTOR, 20 + i) for i in range(existing))
+    assert asyncio.run(bot.atlas_opening._tech()) is allowed
+    if allowed:
+        assert bot.build.await_args.args == (Unit.EXTRACTOR,)
+    else:
+        bot.build.assert_not_awaited()
+
+
 def prepare_warren(bot):
     bot.supply_cap, bot.supply_left, bot.supply_workers = 90, 20, 29
     bot.state.score = SimpleNamespace(collection_rate_minerals=1427)

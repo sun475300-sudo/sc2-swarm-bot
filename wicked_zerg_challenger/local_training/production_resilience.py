@@ -97,6 +97,7 @@ from local_training.production import (
     can_expand_safely,
     safe_train,
 )
+from local_training.production.expansion_manager import can_start_extractor
 from local_training.production.counter_units import (
     should_prioritize_tank_roach,
     should_save_for_ranged,
@@ -1692,15 +1693,12 @@ class ProductionResilience:
         if game_time < 90:
             return
 
-        # Count current extractors (including pending)
         extractors = b.structures(UnitTypeId.EXTRACTOR)
         extractor_count = (
             extractors.amount
             if hasattr(extractors, "amount")
             else len(list(extractors))
         )
-        pending_extractors = b.already_pending(UnitTypeId.EXTRACTOR)
-        total_extractors = extractor_count + pending_extractors
 
         # Calculate target extractors: 2 per base
         base_count = (
@@ -1711,7 +1709,9 @@ class ProductionResilience:
         pending_hatcheries = b.already_pending(UnitTypeId.HATCHERY)
         if base_count < 2 and pending_hatcheries == 0:
             return
-        if base_count < 3 and total_extractors >= 1:
+        if base_count < 3 and extractor_count >= 1:
+            return
+        if not can_start_extractor(b, extractor_count):
             return
 
         minerals = getattr(b, "minerals", 0)
@@ -1727,13 +1727,13 @@ class ProductionResilience:
         # Early game timing:
         # 1:30 (90s): First extractor
         # 2:00 (120s): Second extractor
-        if game_time >= 90 and total_extractors < 1:
+        if game_time >= 90 and extractor_count < 1:
             target_extractors = max(target_extractors, 1)
         if game_time >= 120:
             target_extractors = max(target_extractors, 2)
 
         # Don't build more than needed
-        if total_extractors >= target_extractors:
+        if extractor_count >= target_extractors:
             return
 
         # SPAM FIX: Add cooldown check
@@ -1752,9 +1752,6 @@ class ProductionResilience:
 
         # Find geysers near our townhalls that don't have extractors
         for townhall in b.townhalls:
-            if total_extractors >= target_extractors:
-                break
-
             nearby_geysers = [
                 g for g in geysers if g.distance_to(townhall.position) < 12
             ]
@@ -1766,18 +1763,12 @@ class ProductionResilience:
                 if has_extractor:
                     continue
 
-                # Also check if there's a pending extractor on this geyser
-                # by checking if any worker is building near it
-                if pending_extractors > 0:
-                    # Skip if we already have pending extractors
-                    return
-
                 # Build extractor on this geyser
                 try:
                     await b.build(UnitTypeId.EXTRACTOR, geyser)
                     self._last_extractor_build_time = game_time
                     logger.info(
-                        f"[{int(game_time)}s] Building Extractor #{total_extractors + 1}"
+                        f"[{int(game_time)}s] Building Extractor #{extractor_count + 1}"
                     )
                     return  # Build one at a time
                 except Exception:

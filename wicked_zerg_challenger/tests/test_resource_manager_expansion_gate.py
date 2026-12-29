@@ -65,6 +65,16 @@ class TestResourceManagerExpansionGate(unittest.TestCase):
 
         self.manager._build_extractor.assert_not_awaited()
 
+    def test_worker_manager_waits_for_extractor_in_progress(self):
+        self.bot.townhalls.amount = 4
+        self.bot.workers.amount = 46
+        self.bot.gas_buildings = [Mock()]
+        self.bot.already_pending.side_effect = lambda kind: int(
+            kind == UnitTypeId.EXTRACTOR
+        )
+        asyncio.run(self.manager._auto_build_extractors())
+        self.manager._build_extractor.assert_not_awaited()
+
     def test_first_extractor_allowed_after_hatchery_pending(self):
         """A pending natural unlocks the first gas."""
         self.bot.already_pending = Mock(

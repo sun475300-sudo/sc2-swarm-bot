@@ -244,6 +244,33 @@ class TestProductionResilience(unittest.IsolatedAsyncioTestCase):
 
         self.bot.build.assert_not_awaited()
 
+    async def _try_third_gas(self, workers):
+        from sc2.units import Units
+
+        self.bot.time = 417.5
+        self.bot.minerals, self.bot.vespene = 29, 214
+        self.bot.workers.amount = workers
+        self.bot.townhalls = Units([Mock() for _ in range(4)], self.bot)
+        self.bot.already_pending.return_value = 0
+        self.bot.vespene_geyser = [Mock()]
+        self.bot.vespene_geyser[0].distance_to.return_value = 2
+        extractors = Units([Mock(), Mock()], self.bot)
+        for extractor in extractors:
+            extractor.distance_to.return_value = 10
+        self.bot.structures.return_value = extractors
+        self.bot.build = AsyncMock()
+        await self.resilience._auto_build_extractors(self.bot.time)
+
+    async def test_fallback_does_not_build_more_gas_after_worker_losses(self):
+        await self._try_third_gas(workers=12)
+        self.bot.build.assert_not_awaited()
+
+    async def test_fallback_resumes_gas_after_worker_recovery(self):
+        await self._try_third_gas(workers=40)
+        self.bot.build.assert_awaited_once_with(
+            UnitTypeId.EXTRACTOR, self.bot.vespene_geyser[0]
+        )
+
     def test_third_base_reserve_blocks_auto_tech(self):
         """Roach Warren and other macro tech wait until the third starts."""
         self.bot.time = 190.0

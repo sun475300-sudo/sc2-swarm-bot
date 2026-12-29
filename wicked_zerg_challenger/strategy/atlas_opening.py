@@ -8,6 +8,7 @@ from sc2.ids.unit_typeid import UnitTypeId as Unit
 from sc2.ids.upgrade_id import UpgradeId
 
 from blackboard import ThreatLevel
+from local_training.production.expansion_manager import can_start_extractor
 
 
 @dataclass(frozen=True)
@@ -276,8 +277,11 @@ class AtlasOpening:
         gas_target = 1 + sum(
             b.time >= self.matchup.second_gas + offset for offset in (0, 40, 70, 100)
         )
-        if self._structures(Unit.EXTRACTOR) < gas_target and await self._build(
-            Unit.EXTRACTOR
+        gas_count = self._structures(Unit.EXTRACTOR)
+        if (
+            gas_count < gas_target
+            and can_start_extractor(b, gas_count)
+            and await self._build(Unit.EXTRACTOR)
         ):
             return True
         return await self._transition_tech()

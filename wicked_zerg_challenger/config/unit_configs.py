@@ -79,6 +79,9 @@ class InfestorConfig:
 class EconomyConfig:
     """경제 관련 설정"""
 
+    SECOND_GAS_WORKERS = 24
+    THIRD_GAS_WORKERS = 40
+
     # 금광 관련
     GOLD_MINERAL_THRESHOLD = 1200  # 금광 미네랄 임계값
     GOLD_BASE_PRIORITY = 5  # 금광 우선순위
