@@ -27,7 +27,36 @@ else:
         Unit = object
         Point2 = tuple
 
+from config.constants import ENEMY_DETECT_RADIUS, WORKER_DEFEND_RADIUS
 from utils.logger import get_logger
+
+
+HEAVY_BASE_THREAT = 6
+
+
+def worker_threats_near(bot, position, radius=WORKER_DEFEND_RADIUS):
+    return [
+        enemy
+        for enemy in bot.enemy_units
+        if enemy.distance_to(position) < radius
+        and getattr(enemy, "can_attack_ground", getattr(enemy, "can_attack", False))
+    ]
+
+
+def worker_evacuation_bases(bot, threats):
+    """공중 견제나 대규모 공격을 피해 일꾼이 채광을 계속할 수 있는 기지."""
+    if not threats:
+        return []
+    if len(threats) < HEAVY_BASE_THREAT and any(
+        not getattr(enemy, "is_flying", False) for enemy in threats
+    ):
+        return []
+    bases = getattr(bot.townhalls, "ready", bot.townhalls)
+    return [
+        base
+        for base in bases
+        if not worker_threats_near(bot, base.position, ENEMY_DETECT_RADIUS)
+    ]
 
 
 class BaseDefenseSystem:
@@ -158,7 +187,7 @@ class BaseDefenseSystem:
         if highest_threat and self.bot.iteration % 50 == 0:
             if has_high_threat:
                 threat_level = "CRITICAL"
-            elif highest_threat_count >= 6:
+            elif highest_threat_count >= HEAVY_BASE_THREAT:
                 threat_level = "heavy"
             elif highest_threat_count >= 3:
                 threat_level = "medium"

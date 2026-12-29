@@ -16,6 +16,8 @@ from sc2.position import Point2
 from sc2.unit import Unit
 from sc2.units import Units
 
+from combat.base_defense import worker_evacuation_bases, worker_threats_near
+from config.constants import WORKER_DEFEND_RADIUS
 from utils.logger import get_logger
 
 
@@ -95,7 +97,11 @@ class WorkerCombatSystem:
                 lambda u: u.type_id in self.EARLY_THREATS
                 and u.position.distance_to(base.position) < self.engagement_range
             )
-            all_threats.extend(nearby_enemies)
+            if not nearby_enemies:
+                continue
+            threats = worker_threats_near(self.bot, base.position)
+            if not worker_evacuation_bases(self.bot, threats):
+                all_threats.extend(nearby_enemies)
 
         return all_threats
 
@@ -143,6 +149,7 @@ class WorkerCombatSystem:
         # 전투 가능한 일꾼 모집 (HP 높은 순)
         available_workers = self.bot.workers.filter(
             lambda w: w.health_percentage > self.retreat_hp_threshold
+            and w.distance_to(closest_threat.position) < WORKER_DEFEND_RADIUS
         ).sorted(lambda w: w.health, reverse=True)
 
         if not available_workers:

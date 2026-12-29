@@ -14,7 +14,9 @@ from advanced_micro_controller_v3 import AdvancedMicroControllerV3, FocusFireCoo
 from combat_manager import CombatManager
 from sc2.ids.unit_typeid import UnitTypeId
 from sc2.position import Point2
+from sc2.units import Units
 from unit_authority_manager import UnitAuthorityManager
+from worker_combat_system import WorkerCombatSystem
 
 
 class FakeUnits(list):
@@ -267,6 +269,82 @@ class TestWorkerHarassmentDefense(unittest.TestCase):
         asyncio.run(bot.combat.on_step(2222))
         self.assertFalse(bot.combat.retreating_tags)
         self.assertEqual(len(bot.combat._available_for_attack(bot.units)), 5)
+
+    def _terran_push(self):
+        bot = FakeBot()
+        bot.time = 441
+        bot.enemy_units = FakeUnits(
+            FakeUnit(
+                200 + i,
+                UnitTypeId.MARINE if i < 10 else UnitTypeId.MARAUDER,
+                Point2((55, 50 + i % 4)),
+                can_attack=True,
+            )
+            for i in range(14)
+        )
+        bot.townhalls.append(FakeUnit(2, UnitTypeId.HATCHERY, Point2((90, 50))))
+        bot.mineral_field.append(
+            FakeUnit(101, UnitTypeId.MINERALFIELD, Point2((92, 50)))
+        )
+        return bot
+
+    def test_terran_push_evacuates_workers_without_defense_overriding_orders(self):
+        bot = self._terran_push()
+        manager = CombatManager(bot)
+        bot.workers.append(FakeUnit(40, UnitTypeId.DRONE, Point2((92, 50))))
+
+        asyncio.run(manager.respond_to_worker_harassment())
+        asyncio.run(manager._worker_defense(bot.enemy_units.center, bot.enemy_units, 22))
+
+        self.assertIn(("attack", 30, 201), bot.actions)
+        self.assertEqual(
+            [action for action in bot.actions if action[1] in bot.workers.tags],
+            [("gather", worker.tag, 101) for worker in bot.workers[:-1]],
+        )
+
+    def test_worker_surround_does_not_recall_evacuating_or_remote_miners(self):
+        bot = self._terran_push()
+        bot.structures = UnitSource()
+        bot.workers.append(FakeUnit(40, UnitTypeId.DRONE, Point2((92, 50))))
+        bot.workers = Units(bot.workers, bot)
+        bot._distance_units_to_pos = lambda units, pos: [
+            u.distance_to(pos) for u in units
+        ]
+        for worker in bot.workers:
+            worker.ground_range = 0.1
+        system = WorkerCombatSystem(bot)
+        system.combat_mode = True
+        system.last_threat_time = bot.time
+
+        asyncio.run(system.on_step())
+
+        self.assertEqual(bot.actions, [])
+        bot.enemy_units = FakeUnits(bot.enemy_units[:1])
+        asyncio.run(system.on_step())
+        self.assertTrue(bot.actions)
+        self.assertNotIn(40, [action[1] for action in bot.actions])
+
+    def test_terran_push_keeps_defenders_when_other_base_is_unsafe(self):
+        bot = self._terran_push()
+        bot.enemy_units.append(
+            FakeUnit(300, UnitTypeId.MARINE, Point2((108, 50)), can_attack=True)
+        )
+        asyncio.run(CombatManager(bot).respond_to_worker_harassment())
+
+        worker_actions = [a for a in bot.actions if a[1] in bot.workers.tags]
+        self.assertTrue(worker_actions)
+        self.assertTrue(all(a[0] == "attack" for a in worker_actions))
+
+    def test_distant_units_do_not_turn_one_marine_into_a_base_assault(self):
+        bot = self._terran_push()
+        for enemy in bot.enemy_units[1:]:
+            enemy.position = Point2((8, 8))
+        asyncio.run(CombatManager(bot).respond_to_worker_harassment())
+
+        self.assertCountEqual(
+            [a for a in bot.actions if a[1] in bot.workers.tags],
+            [("attack", 13, 200), ("attack", 12, 200), ("attack", 14, 200)],
+        )
 
     def test_air_harassment_evacuates_workers_and_uses_anti_air_queen(self):
         bot = FakeBot()

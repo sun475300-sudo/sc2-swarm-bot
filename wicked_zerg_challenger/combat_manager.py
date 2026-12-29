@@ -43,6 +43,11 @@ else:
 from combat.assignment_manager import (
     cleanup_assignments,
 )
+from combat.base_defense import (
+    HEAVY_BASE_THREAT,
+    worker_evacuation_bases,
+    worker_threats_near,
+)
 from combat.enemy_tracking import (
     find_densest_enemy_position,
     get_anti_air_threats,
@@ -60,6 +65,7 @@ from combat.rally_point_calculator import (
     update_rally_point,
 )
 
+from config.constants import WORKER_DEFEND_RADIUS
 from unit_authority_manager import can_join_combat
 from utils.distance_cache import DistanceCache
 from utils.frame_cache import FrameCache
@@ -1235,7 +1241,7 @@ class CombatManager:
         if highest_threat and self.bot.iteration % 50 == 0:
             if has_high_threat:
                 threat_level = "CRITICAL"
-            elif highest_threat_count >= 6:
+            elif highest_threat_count >= HEAVY_BASE_THREAT:
                 threat_level = "heavy"
             elif highest_threat_count >= 3:
                 threat_level = "medium"
@@ -4145,8 +4151,8 @@ class CombatManager:
         """
         Defend mineral lines against small worker-harassment threats.
 
-        Pulls workers against ground threats, evacuates them from flying
-        attackers, and commits queens only to targets they can attack.
+        Evacuate workers from air raids and heavy attacks when possible.
+        Queens only engage targets they can attack.
         """
         try:
             if (
@@ -4169,28 +4175,22 @@ class CombatManager:
 
             for base in self._iter_units(townhalls):
                 base_position = getattr(base, "position", base)
-                enemy_threats = self._filter_collection(
-                    self.bot.enemy_units,
-                    lambda unit: self._safe_distance(unit, base_position) < 15
-                    and bool(
-                        getattr(
-                            unit,
-                            "can_attack_ground",
-                            getattr(unit, "can_attack", False),
-                        )
-                    ),
-                )
-                threat_count = self._units_amount(enemy_threats)
-                if threat_count <= 0:
+                enemy_threats = worker_threats_near(self.bot, base_position)
+                if not enemy_threats:
                     continue
 
                 threat_found = True
-                local_workers = self._closer_than(self.bot.workers, 15, base_position)
+                local_workers = self._closer_than(
+                    self.bot.workers, WORKER_DEFEND_RADIUS, base_position
+                )
                 ground_threats = self._filter_collection(
                     enemy_threats, lambda unit: not getattr(unit, "is_flying", False)
                 )
                 target = self._closest_from_collection(ground_threats, base_position)
-                if target is not None:
+                safe_bases = worker_evacuation_bases(self.bot, enemy_threats)
+                if target is None or safe_bases:
+                    self._evacuate_workers(local_workers, enemy_threats, safe_bases)
+                else:
                     worker_count = min(
                         self._units_amount(ground_threats) * 3,
                         self._units_amount(local_workers),
@@ -4204,10 +4204,6 @@ class CombatManager:
                             active_defender_tags.add(worker.tag)
                         except (AttributeError, TypeError):
                             continue
-                else:
-                    self._evacuate_workers_from_air_harassment(
-                        local_workers, enemy_threats, townhalls
-                    )
 
                 for queen in self._get_queens_near(base_position, 20):
                     targets = self._filter_collection(
@@ -4237,19 +4233,8 @@ class CombatManager:
         except Exception as e:
             self.logger.warning(f"Worker harassment response error: {e}")
 
-    def _evacuate_workers_from_air_harassment(self, workers, threats, townhalls):
-        """Prefer mining at an unthreatened base; otherwise move away from air."""
-        safe_bases = [
-            base
-            for base in self._iter_units(townhalls)
-            if not any(
-                self._safe_distance(enemy, base.position) < 20
-                and getattr(
-                    enemy, "can_attack_ground", getattr(enemy, "can_attack", False)
-                )
-                for enemy in self._iter_units(self.bot.enemy_units)
-            )
-        ]
+    def _evacuate_workers(self, workers, threats, safe_bases):
+        """Prefer mining at a safe base, otherwise move away from attackers."""
         minerals = getattr(self.bot, "mineral_field", None)
         for worker in self._iter_units(workers):
             try:
@@ -4474,6 +4459,9 @@ class CombatManager:
         closest_townhall = None
         if hasattr(self.bot, "townhalls") and self.bot.townhalls.exists:
             closest_townhall = self.bot.townhalls.closest_to(threat_position)
+            threats = worker_threats_near(self.bot, closest_townhall.position)
+            if worker_evacuation_bases(self.bot, threats):
+                return
 
         for worker in defense_workers:
             try:
