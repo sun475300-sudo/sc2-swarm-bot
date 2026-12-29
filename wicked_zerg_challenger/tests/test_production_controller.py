@@ -15,6 +15,15 @@ from core.manager_registry import get_all_manager_configs
 from production_controller import ProductionController
 from sc2.ids.unit_typeid import UnitTypeId
 
+SUPPLY_COST = {
+    UnitTypeId.ROACH: 2,
+    UnitTypeId.QUEEN: 2,
+    UnitTypeId.DRONE: 1,
+    UnitTypeId.ZERGLING: 1,
+    UnitTypeId.OVERLORD: 0,
+    UnitTypeId.OVERSEER: 0,
+}
+
 
 class TestProductionControllerThirdBaseReserve(unittest.TestCase):
     def _make_bot(self, time=150.0, ready_bases=1, pending_hatcheries=1):
@@ -24,6 +33,7 @@ class TestProductionControllerThirdBaseReserve(unittest.TestCase):
         bot.vespene = 100
         bot.supply_left = 8
         bot.supply_cap = 30
+        bot.calculate_supply_cost.side_effect = SUPPLY_COST.__getitem__
         bot.can_afford.return_value = True
         bot.supply_army = 0
 
@@ -140,7 +150,9 @@ class TestProductionControllerThirdBaseReserve(unittest.TestCase):
 
         asyncio.run(controller._process_production_queue())
 
-        bot.do.assert_called_once_with(("train", UnitTypeId.ZERGLING))
+        bot.do.assert_called_once_with(
+            ("train", UnitTypeId.ZERGLING), subtract_cost=True
+        )
         blackboard.request_production.assert_not_called()
 
     def test_zergling_is_blocked_after_minimum_defense_is_met(self):
@@ -173,7 +185,7 @@ class TestProductionControllerThirdBaseReserve(unittest.TestCase):
             idle_hatcheries=[], affordable={UnitTypeId.QUEEN, UnitTypeId.ROACH}
         )
 
-        bot.do.assert_called_once_with(("train", UnitTypeId.ROACH))
+        bot.do.assert_called_once_with(("train", UnitTypeId.ROACH), subtract_cost=True)
         self.assertEqual(
             blackboard.get_next_production(),
             (UnitTypeId.QUEEN, 1, "DefenseCoordinator"),
@@ -197,6 +209,8 @@ class TestProductionIntegration(unittest.TestCase):
             vespene=100,
             supply_left=10,
             supply_cap=40,
+            already_pending=Mock(return_value=0),
+            calculate_supply_cost=SUPPLY_COST.__getitem__,
             larva=[],
             townhalls=SimpleNamespace(ready=SimpleNamespace(idle=[self.hatch])),
             can_afford=Mock(return_value=True),
@@ -259,6 +273,69 @@ class TestProductionIntegration(unittest.TestCase):
         self.bot.do.assert_not_called()
         self.assertEqual(self.controller.units_produced[UnitTypeId.ROACH], 1)
         self.assertEqual(self.board.get_next_production()[1], 1)
+
+    def test_supply_limits_a_batch_and_keeps_unfilled_orders_for_next_step(self):
+        self.bot.supply_left = 2
+        self.bot.already_pending.return_value = 1
+        first, second, third = Mock(tag=2), Mock(tag=3), Mock(tag=4)
+        for larva in (first, second, third):
+            larva.train.return_value = True
+        self.bot.larva = [first, second, third]
+        self.board.request_production(UnitTypeId.ROACH, 3, "UnitFactory", 1)
+
+        asyncio.run(self.controller.execute(1))
+        self.assertEqual(self.controller.units_produced, {UnitTypeId.ROACH: 1})
+        self.assertEqual(
+            self.board.production_queue[1], [(UnitTypeId.ROACH, 2, "UnitFactory")]
+        )
+        second.train.assert_not_called()
+        third.train.assert_not_called()
+
+        self.bot.supply_left = 4
+        self.bot.larva = [second, third]
+        asyncio.run(self.controller.execute(2))
+        self.assertEqual(self.controller.units_produced, {UnitTypeId.ROACH: 3})
+        self.assertIsNone(self.board.get_next_production())
+
+    def test_queen_and_larvae_share_supply_even_after_a_rejected_order(self):
+        self.bot.supply_left = 3
+        self.bot.already_pending.return_value = 1
+        rejected, free, extra = Mock(tag=2), Mock(tag=3), Mock(tag=4)
+        rejected.train.return_value = False
+        self.bot.larva = [rejected, free, extra]
+        self.board.request_production(UnitTypeId.QUEEN, 1, "DefenseCoordinator", 0)
+        self.board.request_production(UnitTypeId.ZERGLING, 2, "UnitFactory", 1)
+
+        asyncio.run(self.controller.execute(1))
+        self.hatch.train.assert_called_once_with(UnitTypeId.QUEEN)
+        free.train.assert_called_once_with(UnitTypeId.ZERGLING)
+        extra.train.assert_not_called()
+        self.assertEqual(self.controller.production_failures, 1)
+        self.assertEqual(
+            self.board.get_next_production(), (UnitTypeId.ZERGLING, 1, "UnitFactory")
+        )
+
+    def test_automatic_overlord_uses_supply_after_queued_orders(self):
+        self.bot.supply_left = 6
+        first, second = Mock(tag=2), Mock(tag=3)
+        self.bot.larva = [first, second]
+        self.controller.request_unit(UnitTypeId.ROACH)
+        asyncio.run(self.controller.execute(1))
+        first.train.assert_called_once_with(UnitTypeId.ROACH)
+        second.train.assert_called_once_with(UnitTypeId.OVERLORD)
+
+    def test_overlord_can_recover_negative_supply(self):
+        self.bot.supply_left = -2
+        self.bot.larva = [Mock(tag=2)]
+        asyncio.run(self.controller.execute(1))
+        self.bot.larva[0].train.assert_called_once_with(UnitTypeId.OVERLORD)
+
+    def test_one_pending_overlord_covers_an_eight_supply_deficit(self):
+        self.bot.supply_left = -2
+        self.bot.already_pending.return_value = 1
+        self.bot.larva = [Mock(tag=2)]
+        asyncio.run(self.controller.execute(1))
+        self.bot.larva[0].train.assert_not_called()
 
     def test_overseer_morph_uses_an_overlord_instead_of_a_larva(self):
         overlord = Mock(tag=8)

@@ -60,6 +60,12 @@ def bot():
     b.build = AsyncMock(return_value=True)
     b.get_next_expansion = AsyncMock(return_value=Point2((12, 10)))
     b.can_afford = Mock(return_value=True)
+    b.calculate_supply_cost = lambda unit: {
+        Unit.OVERLORD: 0,
+        Unit.OVERSEER: 0,
+        Unit.DRONE: 1,
+        Unit.ZERGLING: 1,
+    }.get(unit, 2)
     b.tech_requirement_progress = Mock(return_value=1)
     b.already_pending = Mock(return_value=0)
     b.already_pending_upgrade = Mock(return_value=0)
@@ -79,6 +85,7 @@ def test_extractor_trick_cancels_only_after_extra_drone(bot):
     assert bot.build.await_args.args == (Unit.EXTRACTOR,)
     gas = piece(Unit.EXTRACTOR, 4, ready=False)
     bot.gas_buildings.append(gas)
+    bot.supply_used, bot.supply_left = 13, 1
     bot.larva.first.train.return_value = False
     step(bot, 13)
     gas.assert_not_called()
@@ -121,6 +128,7 @@ def test_blocked_expansion_yields_to_standard_production(bot):
 
 def test_rush_disables_opening_and_trains_emergency_queen_without_larva(bot):
     bot.larva.clear()
+    bot.supply_cap, bot.supply_left = 22, 8
     bot.blackboard.set("is_rush_detected", True)
     bot.blackboard.request_production(Unit.QUEEN, 1, "DefenseCoordinator", 0)
     bot.townhalls.append(piece(Unit.HATCHERY, 4))

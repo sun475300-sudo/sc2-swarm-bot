@@ -14,6 +14,7 @@ Dynamic Authority 기반 생산 관리:
 참고: LOGIC_IMPROVEMENT_REPORT.md - Section 3 (Dynamic Authority)
 """
 
+from math import ceil
 from typing import Any, Dict, Optional
 
 from utils.logger import get_logger
@@ -56,6 +57,7 @@ class ProductionController:
         self.max_produced_per_frame = 0  # 프레임당 최대 생산 기록
         self._used_producers = set()
         self._overlords_ordered = 0
+        self._reserved_supply = 0
 
     def request_unit(
         self,
@@ -95,6 +97,7 @@ class ProductionController:
 
         self._used_producers.clear()
         self._overlords_ordered = 0
+        self._reserved_supply = 0
 
         # 1. Authority 모드 자동 조정
         self.blackboard.auto_adjust_authority()
@@ -212,15 +215,29 @@ class ProductionController:
             self.blackboard.request_production(*request)
         self.max_produced_per_frame = max(self.max_produced_per_frame, processed)
 
+    @property
+    def _free_supply(self) -> float:
+        # burnysc2의 train은 자원만 차감하므로 이번 프레임에 주문한 보급도 반영한다.
+        return self.bot.supply_left - self._reserved_supply
+
     def _train(self, producers, unit_type, count: int) -> int:
+        if not producers or count <= 0:
+            return 0
+        supply_cost = max(0, self.bot.calculate_supply_cost(unit_type))
         produced = 0
         for producer in producers:
-            if produced >= count or not self.bot.can_afford(unit_type):
+            if produced >= count or (supply_cost and supply_cost > self._free_supply):
+                break
+            if not self.bot.can_afford(unit_type):
                 break
             try:
                 action = producer.train(unit_type)
                 # burnysc2는 기본 모드에서 train 호출과 동시에 명령을 등록한다.
-                accepted = action if isinstance(action, bool) else self.bot.do(action)
+                accepted = (
+                    action
+                    if isinstance(action, bool)
+                    else self.bot.do(action, subtract_cost=True)
+                )
                 if accepted is False:
                     self.production_failures += 1
                     continue
@@ -229,6 +246,7 @@ class ProductionController:
                 self.logger.warning(f"Production failed for {unit_type}: {exc}")
                 continue
             self._used_producers.add(producer.tag)
+            self._reserved_supply += supply_cost
             produced += 1
         if produced:
             self.units_produced[unit_type] = (
@@ -387,7 +405,7 @@ class ProductionController:
         Authority 모드와 무관하게 항상 실행
         (보급 차단은 게임 진행을 완전히 멈추므로 최우선)
         """
-        supply_left = self.bot.supply_left
+        supply_left = self._free_supply
         supply_cap = self.bot.supply_cap
 
         # 보급 200 도달 시 중단
@@ -414,7 +432,7 @@ class ProductionController:
 
         # 이미 생산 중인 오버로드 수 대비 필요량 계산
         pending_overlords = self.bot.already_pending(UnitTypeId.OVERLORD)
-        needed = max(1, (buffer - supply_left) // 8 + 1)  # 8 서플당 오버로드 1기
+        needed = ceil((buffer - supply_left) / 8)
         if pending_overlords + self._overlords_ordered >= needed:
             return
 
@@ -448,7 +466,7 @@ class ProductionController:
             return
 
         # 서플라이 여유 확인
-        if self.bot.supply_left < 2:
+        if self._free_supply < 2:
             return
 
         # Blackboard에서 unit_ratios 가져오기
@@ -566,14 +584,14 @@ class ProductionController:
         if self._should_reserve_third_base_minerals():
             return
 
-        if minerals >= 1500 and self.bot.supply_left >= 2:
+        if minerals >= 1500 and self._free_supply >= 2:
             if self.bot.structures(UnitTypeId.SPAWNINGPOOL).ready.exists:
                 self._train(
                     self._available_producers(UnitTypeId.ZERGLING),
                     UnitTypeId.ZERGLING,
                     5,
                 )
-        elif self.bot.vespene >= 200 and self.bot.supply_left >= 6:
+        elif self.bot.vespene >= 200 and self._free_supply >= 6:
             if self.bot.structures(UnitTypeId.ULTRALISKCAVERN).ready.exists:
                 self._train(
                     self._available_producers(UnitTypeId.ULTRALISK),
