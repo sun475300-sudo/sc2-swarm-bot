@@ -1,0 +1,4 @@
+interface:
+  display_name: "SC2 저그 봇 개선"
+  short_description: "새 문제를 재현하고 수정한 뒤 전체 테스트와 대회 패키지를 검증합니다."
+  default_prompt: "$sc2-swarm-improve 최신 main에서 새 보완점을 찾아 고치고 검증을 통과한 변경을 GitHub에 올려줘."

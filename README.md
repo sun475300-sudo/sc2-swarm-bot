@@ -79,6 +79,8 @@ pnpm을 설치했다면 저장소 루트에서 `pnpm test`로도 두 테스트 �
 
 마지막 줄에 `passed`만 보이고 `failed`가 없으면 정상입니다.
 
+Codex에서 [SC2 저그 봇 개선 스킬](.agents/skills/sc2-swarm-improve/SKILL.md)을 실행하려면 `$sc2-swarm-improve 새 보완점을 찾아 고치고 검증 후 GitHub에 올려줘`라고 입력합니다. 검증만 하려면 저장소 루트에서 `python .agents/skills/sc2-swarm-improve/scripts/verify.py`를 실행합니다.
+
 ### 4. 경기 한 판 보기
 
 스타크래프트 II를 설치하고, [Blizzard 안내](https://github.com/Blizzard/s2client-proto#downloads)에서 맵을 받아 게임 폴더의 `Maps`에 넣습니다.
