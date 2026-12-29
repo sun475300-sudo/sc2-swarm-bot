@@ -17,6 +17,7 @@ Dynamic Authority 기반 생산 관리:
 from math import ceil
 from typing import Any, Dict, Optional
 
+from local_training.production.counter_units import should_prioritize_tank_roach
 from utils.logger import get_logger
 
 try:
@@ -194,6 +195,15 @@ class ProductionController:
             if not producers or not self._tech_ready(unit_type):
                 waiting.append((unit_type, count, requester, *priority))
                 continue
+
+            if (
+                not urgent_only
+                and unit_type == UnitTypeId.ZERGLING
+                and should_prioritize_tank_roach(self.bot, self._free_supply)
+            ):
+                waiting.append((unit_type, count, requester, *priority))
+                processed += self._train(producers, UnitTypeId.ROACH, 1)
+                break
 
             if unit_type == UnitTypeId.OVERLORD:
                 if self.bot.supply_cap >= 200:

@@ -12,7 +12,9 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from blackboard import AuthorityMode, GameStateBlackboard
 from core.manager_factory import ManagerFactory
 from core.manager_registry import get_all_manager_configs
+from local_training.production_resilience import ProductionResilience
 from production_controller import ProductionController
+from sc2.ids.ability_id import AbilityId
 from sc2.ids.unit_typeid import UnitTypeId
 
 SUPPLY_COST = {
@@ -231,6 +233,114 @@ class TestProductionIntegration(unittest.TestCase):
         self.assertEqual(factory.initialize_all(verbose=False)["succeeded"], len(names))
         self.board = self.bot.blackboard
         self.controller = self.bot.production_controller
+
+    def _tank_defense(self, minerals=59):
+        bot = self.bot
+        bot.time = 706
+        bot.minerals = minerals
+        bot.vespene = 578
+        bot.supply_army = 12
+        bot.supply_workers = 30
+        bot.state = SimpleNamespace(
+            score=SimpleNamespace(collection_rate_minerals=1100)
+        )
+        bot.enemy_units = [
+            SimpleNamespace(type_id=UnitTypeId.SIEGETANKSIEGED, is_visible=True)
+        ]
+        bot.structures = Mock(
+            return_value=SimpleNamespace(ready=SimpleNamespace(exists=True))
+        )
+        bot.actions = []
+        bot.larva = [Mock(tag=2)]
+        bot.units = lambda kind: SimpleNamespace(
+            amount=8 if kind == UnitTypeId.ZERGLING else 0
+        )
+        bot.can_afford = lambda kind: bot.minerals >= (
+            75 if kind == UnitTypeId.ROACH else 50
+        )
+        self.board.request_production(UnitTypeId.ZERGLING, 3, "DefenseCoordinator", 0)
+        return bot.larva[0]
+
+    def test_two_producers_save_for_first_roach_without_losing_defense_order(self):
+        larva = self._tank_defense()
+        fallback = ProductionResilience(self.bot)
+        asyncio.run(self.controller._process_production_queue())
+        self.assertFalse(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_not_called()
+        self.bot.minerals = 79
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ROACH)
+        self.assertEqual(self.controller.units_produced[UnitTypeId.ROACH], 1)
+        self.assertEqual(
+            self.board.production_queue[0],
+            [(UnitTypeId.ZERGLING, 3, "DefenseCoordinator")],
+        )
+
+    def test_balancer_can_start_roach_while_rebuilding_defense(self):
+        larva = self._tank_defense(75)
+        self.bot.enemy_units[0].type_id = UnitTypeId.SIEGETANK
+        self.assertTrue(
+            asyncio.run(ProductionResilience(self.bot)._produce_army_unit(larva))
+        )
+        larva.train.assert_called_once_with(UnitTypeId.ROACH)
+
+    def test_queued_roach_releases_reserve_within_same_step(self):
+        larva = self._tank_defense()
+        self.bot.actions.append(SimpleNamespace(ability=AbilityId.LARVATRAIN_ROACH))
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_roach_egg_releases_defense_queue(self):
+        larva = self._tank_defense()
+        self.bot.already_pending.side_effect = lambda kind: int(
+            kind == UnitTypeId.ROACH
+        )
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_ravager_cocoon_releases_defense_queue(self):
+        larva = self._tank_defense()
+        self.bot.units = lambda kind: SimpleNamespace(
+            amount=int(kind == UnitTypeId.RAVAGERCOCOON)
+        )
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_hidden_tank_does_not_delay_defense(self):
+        larva = self._tank_defense()
+        self.bot.enemy_units[0].is_visible = False
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_no_mining_does_not_stall_defense(self):
+        larva = self._tank_defense()
+        self.bot.state.score.collection_rate_minerals = 0
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_no_standing_army_keeps_emergency_lings(self):
+        larva = self._tank_defense()
+        self.bot.supply_army = 0
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_no_warren_keeps_emergency_lings(self):
+        larva = self._tank_defense()
+        self.bot.structures.return_value.ready.exists = False
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_no_morph_gas_keeps_emergency_lings(self):
+        larva = self._tank_defense()
+        self.bot.vespene = 99
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_reserved_supply_protects_other_orders(self):
+        larva = self._tank_defense()
+        self.controller._reserved_supply = self.bot.supply_left - 1
+        asyncio.run(self.controller._process_production_queue())
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
 
     def test_rush_trains_first_queen_without_larvae(self):
         self.assertIs(self.bot.unit_factory.blackboard, self.board)

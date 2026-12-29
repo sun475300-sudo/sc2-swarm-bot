@@ -97,6 +97,7 @@ from local_training.production import (
     can_expand_safely,
     safe_train,
 )
+from local_training.production.counter_units import should_prioritize_tank_roach
 
 
 class ProductionResilience:
@@ -796,17 +797,25 @@ class ProductionResilience:
         has_hydra_den = b.structures(UnitTypeId.HYDRALISKDEN).ready.exists
         has_spire = b.structures(UnitTypeId.SPIRE).ready.exists
 
-        # === MINIMUM DEFENSE REQUIREMENT ===
-        if not ignore_caps:
-            if not self._check_min_defense_met(game_time):
-                if b.can_afford(UnitTypeId.ZERGLING) and b.supply_left >= 1:
-                    return await self._safe_train(larva, UnitTypeId.ZERGLING)
-                return False  # Wait for resources
+        needs_defense = not ignore_caps and not self._check_min_defense_met(game_time)
+        if (
+            not ignore_caps
+            and not needs_defense
+            and self._should_reserve_third_base_minerals()
+        ):
+            return False
 
-            # Once defense is met, hold larvae while reserving minerals
-            # for the next Hatchery expansion.
-            if self._should_reserve_third_base_minerals():
-                return False
+        controller = getattr(b, "production_controller", None)
+        free_supply = getattr(controller, "_free_supply", b.supply_left)
+        if should_prioritize_tank_roach(b, free_supply):
+            if b.can_afford(UnitTypeId.ROACH):
+                return await self._safe_train(larva, UnitTypeId.ROACH)
+            return False
+
+        if needs_defense:
+            if b.can_afford(UnitTypeId.ZERGLING) and b.supply_left >= 1:
+                return await self._safe_train(larva, UnitTypeId.ZERGLING)
+            return False
 
         # === COUNTER ENEMY COMPOSITION ===
         enemy_units = getattr(b, "enemy_units", [])

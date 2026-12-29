@@ -6,8 +6,10 @@ Counter Units Module
 """
 
 try:
+    from sc2.ids.ability_id import AbilityId
     from sc2.ids.unit_typeid import UnitTypeId
 except ImportError:
+    AbilityId = None
 
     class UnitTypeId:
         ZERGLING = "ZERGLING"
@@ -16,6 +18,44 @@ except ImportError:
         MUTALISK = "MUTALISK"
         SPAWNINGPOOL = "SPAWNINGPOOL"
         BANELINGNEST = "BANELINGNEST"
+
+
+def has_visible_tank(bot) -> bool:
+    return any(
+        unit.type_id in {UnitTypeId.SIEGETANK, UnitTypeId.SIEGETANKSIEGED}
+        and getattr(unit, "is_visible", True)
+        for unit in getattr(bot, "enemy_units", ())
+    )
+
+
+def should_prioritize_tank_roach(bot, free_supply: float) -> bool:
+    """전차 대응용 첫 바퀴와 궤멸충에 필요한 가스와 보급을 확인한다."""
+    if (
+        AbilityId is None
+        or bot.time < 360
+        or bot.vespene < 100
+        or free_supply < 3
+        or getattr(bot, "supply_army", 0) < 8
+        or not has_visible_tank(bot)
+        or not bot.structures(UnitTypeId.ROACHWARREN).ready.exists
+    ):
+        return False
+
+    # 채광이 끊겼다면 75광물을 기다리며 즉시 가능한 방어까지 막지 않는다.
+    if bot.minerals < 75 and (
+        not bot.supply_workers or bot.state.score.collection_rate_minerals <= 0
+    ):
+        return False
+
+    if any(
+        bot.units(kind).amount
+        for kind in (UnitTypeId.ROACH, UnitTypeId.RAVAGER, UnitTypeId.RAVAGERCOCOON)
+    ):
+        return False
+    # already_pending에는 이번 프레임에 등록한 명령이 아직 보이지 않는다.
+    return not bot.already_pending(UnitTypeId.ROACH) and not any(
+        action.ability == AbilityId.LARVATRAIN_ROACH for action in bot.actions
+    )
 
 
 def get_counter_unit(

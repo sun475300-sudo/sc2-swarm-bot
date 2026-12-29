@@ -21,6 +21,7 @@ except ImportError:
     UnitTypeId = None
     AbilityId = None
 
+from local_training.production.counter_units import has_visible_tank
 from unit_authority_manager import can_join_combat
 from utils.logger import get_logger
 
@@ -239,7 +240,7 @@ class UnitMorphManager:
         committed = ravagers.amount + self.bot.units(UnitTypeId.RAVAGERCOCOON).amount
         total_roaches = roaches.amount + committed
         if total_roaches < 5:
-            if committed or target_ratio <= 0 or not self._sees_tank():
+            if committed or target_ratio <= 0 or not has_visible_tank(self.bot):
                 return
             morphs_needed = 1
         else:
@@ -275,13 +276,6 @@ class UnitMorphManager:
             self.logger.info(
                 f"[{int(self.bot.time)}s] Morphed {morphed} Ravagers (target ratio: {target_ratio:.1%})"
             )
-
-    def _sees_tank(self) -> bool:
-        return any(
-            unit.type_id in {UnitTypeId.SIEGETANK, UnitTypeId.SIEGETANKSIEGED}
-            and getattr(unit, "is_visible", True)
-            for unit in self.bot.enemy_units
-        )
 
     def _under_fire(self, roach) -> bool:
         return any(
