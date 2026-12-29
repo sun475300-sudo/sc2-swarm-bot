@@ -452,20 +452,58 @@ class TestGasWorkerDistribution:
 class TestIdleWorkerAssignment:
     """테스트 10: 대기 일꾼 할당"""
 
+    def idle_bot(self, count=1):
+        bot = MockBot()
+        workers = []
+        for tag in range(1, count + 1):
+            worker = MockUnit(tag, "DRONE", (50, 50), is_idle=True)
+            worker.gather = Mock(side_effect=lambda patch: ("gather", patch.tag))
+            workers.append(worker)
+        bot.workers = Mock(idle=workers)
+        bot.townhalls = MockUnits([MockUnit(100, "HATCHERY", (50, 50))])
+        bot.mineral_field = MockUnits([MockUnit(300, "MINERAL", (51, 51))])
+        return bot
+
     @pytest.mark.asyncio
     async def test_assign_idle_workers(self):
-        """대기 중인 일꾼을 미네랄에 할당"""
-        bot = MockBot()
-        idle_drone = MockUnit(1, "DRONE", (50, 50), is_idle=True)
-        bot.workers = MockUnits([idle_drone])
-        bot.mineral_field = MockUnits([MockUnit(300, "MINERAL", (51, 51))])
-        bot.townhalls = MockUnits([MockUnit(100, "HATCHERY", (50, 50))])
+        bot = self.idle_bot(count=2)
+        manager = EconomyManager(bot)
+        nearby = Mock(wraps=bot.mineral_field.closer_than)
+        bot.mineral_field.closer_than = nearby
+        await manager._assign_idle_workers()
+        nearby.assert_called_once_with(10, bot.townhalls.first)
+        for worker in bot.workers.idle:
+            worker.gather.assert_called_once_with(bot.mineral_field.first)
+        assert bot.do.call_count == 2
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "new_tag, position",
+        [(300, (51, 51)), (301, (53, 50)), (302, (90, 90))],
+    )
+    async def test_mineral_targets_belong_to_current_frame(self, new_tag, position):
+        bot = self.idle_bot()
         manager = EconomyManager(bot)
         await manager._assign_idle_workers()
 
-        # Function should complete
-        assert True
+        bot.iteration += 1
+        current = MockUnit(new_tag, "MINERAL", position)
+        bot.mineral_field = MockUnits([current])
+        worker = bot.workers.idle[0]
+        worker.gather.reset_mock()
+        await manager._assign_idle_workers()
+        worker.gather.assert_called_once_with(current)
+
+    @pytest.mark.asyncio
+    async def test_depleted_minerals_are_not_reissued(self):
+        bot = self.idle_bot()
+        manager = EconomyManager(bot)
+        await manager._assign_idle_workers()
+        bot.iteration += 1
+        bot.mineral_field = MockUnits([])
+        bot.do.reset_mock()
+        await manager._assign_idle_workers()
+        bot.do.assert_not_called()
 
 
 class TestResourceReservations:

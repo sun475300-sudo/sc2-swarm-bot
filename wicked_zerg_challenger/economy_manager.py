@@ -1763,16 +1763,8 @@ class EconomyManager:
 
             townhalls = self.bot.townhalls.ready
 
-            # 캐싱된 미네랄 필드 사용 (매번 closer_than 호출 방지)
-            if not hasattr(self, "_cached_minerals_near_base"):
-                self._cached_minerals_near_base = {}
-                self._last_mineral_cache = 0
-
-            current_frame = self.bot.iteration
-            if current_frame - getattr(self, "_last_mineral_cache", 0) > 100:
-                self._cached_minerals_near_base = {}
-                self._last_mineral_cache = current_frame
-
+            # BurnySC2의 유닛 거리 인덱스는 현재 관측에서만 유효하다.
+            minerals_by_base = {}
             for worker in idle_workers:
                 assigned = False
 
@@ -1792,14 +1784,11 @@ class EconomyManager:
                 # 2순위: 가장 가까운 기지의 미네랄에 할당
                 closest_th = townhalls.closest_to(worker)
 
-                # 미네랄 찾기 (캐싱 활용)
-                minerals = None
-                if closest_th.tag in self._cached_minerals_near_base:
-                    minerals = self._cached_minerals_near_base[closest_th.tag]
-                else:
-                    minerals = self.bot.mineral_field.closer_than(10, closest_th)
-                    self._cached_minerals_near_base[closest_th.tag] = minerals
-
+                if closest_th.tag not in minerals_by_base:
+                    minerals_by_base[closest_th.tag] = self.bot.mineral_field.closer_than(
+                        10, closest_th
+                    )
+                minerals = minerals_by_base[closest_th.tag]
                 if minerals:
                     target_mineral = minerals.closest_to(worker)
                     self.bot.do(worker.gather(target_mineral))
