@@ -8,6 +8,7 @@ Formation Manager - 지형 활용 및 대형 제어
 3. 고저차 활용: 언덕, 경사로 등을 활용한 전술
 """
 
+from math import cos, pi, sin
 from typing import List, Optional, Tuple
 
 from sc2.game_info import GameInfo
@@ -49,72 +50,34 @@ class FormationManager:
             return bool(units.exists)
         return bool(units)
 
+    def _friendly_direction(self, units, enemy_center: Point2) -> Point2:
+        if self.bot.townhalls.exists:
+            home = self.bot.townhalls.first.position - enemy_center
+            if home.length:
+                return home.normalized
+        allies = Point2.center([unit.position for unit in units]) - enemy_center
+        return allies.normalized if allies.length else Point2((-1, 0))
+
     def form_concave(
         self, units: Units, enemy_center: Point2, formation_radius: float = 8.0
     ) -> List[Tuple[Unit, Point2]]:
-        """
-        오목한 대형(Concave) 형성
-
-        원거리 유닛을 부채꼴 모양으로 배치하여 화력을 극대화함
-
-        Args:
-            units: 아군 유닛 집합
-            enemy_center: 적군 중심 위치
-            formation_radius: 부채꼴 반지름 (기본 8.0)
-
-        Returns:
-            (유닛, 목표 위치) 튜플 리스트
-        """
-        if hasattr(units, "exists"):
-            if not units.exists:
-                return []
-        elif not units:
+        """적 중심에서 아군 쪽 반원에 원거리 유닛을 배치한다."""
+        if not self._check_exists(units) or enemy_center is None:
             return []
 
-        # 원거리 유닛과 근접 유닛 분리
+        back = self._friendly_direction(units, enemy_center)
+        side = Point2((-back.y, back.x))
         ranged = [u for u in units if u.type_id in self.ranged_units]
-        melee = [u for u in units if u.type_id in self.melee_units]
-
+        # 현재의 좌우 순서를 유지해 반대편 유닛끼리 이동 경로가 겹치지 않게 한다.
+        ranged.sort(key=lambda u: u.position.x * side.x + u.position.y * side.y)
         assignments = []
+        for index, unit in enumerate(ranged):
+            angle = pi * ((index + 0.5) / len(ranged) - 0.5)
+            offset = back * cos(angle) + side * sin(angle)
+            assignments.append((unit, enemy_center + offset * formation_radius))
 
-        # 원거리 유닛: 부채꼴 모양으로 배치
-        if ranged and enemy_center:
-            # 부채꼴의 반지름 (유닛의 사거리)
-            radius = formation_radius
-
-            # 부채꼴의 중심점 (우리 본진)
-            if self.bot.townhalls.exists:
-                our_base = self.bot.townhalls.first
-                direction = (enemy_center - our_base.position).normalized()
-            else:
-                direction = Point2((1, 0))  # 기본 방향
-
-            # 부채꼴 모양으로 배치
-            angle_step = 180.0 / max(len(ranged), 1)  # 180도 부채꼴
-
-            for i, unit in enumerate(ranged):
-                angle = (i * angle_step - 90.0) * 3.14159 / 180.0  # 라디안 변환
-
-                # 부채꼴 위치 계산
-                offset_x = radius * direction.x * abs(angle) / 1.57
-                offset_y = radius * direction.y * abs(angle) / 1.57
-
-                target_pos = enemy_center + Point2((offset_x, offset_y))
-                assignments.append((unit, target_pos))
-
-        # 근접 유닛: 전면 전방에 배치
-        if melee and enemy_center:
-            for i, unit in enumerate(melee):
-                # 전면 전방에 배치
-                if self.bot.townhalls.exists:
-                    our_base = self.bot.townhalls.first
-                    direction = (enemy_center - our_base.position).normalized()
-                else:
-                    direction = Point2((1, 0))
-
-                target_pos = enemy_center - direction * 3.0  # 적 앞 3 거리
-                assignments.append((unit, target_pos))
-
+        front = enemy_center + back * 3.0
+        assignments.extend((u, front) for u in units if u.type_id in self.melee_units)
         return assignments
 
     def find_choke_points(self, map_info: GameInfo) -> List[Point2]:
@@ -220,29 +183,10 @@ class FormationManager:
             최적 위치
         """
         if formation_type == "concave":
-            # 오목한 대형
-            if unit.type_id in self.ranged_units:
-                # 원거리 유닛: 부채꼴 모양으로 배치
-                if self.bot.townhalls.exists:
-                    our_base = self.bot.townhalls.first
-                    direction = (enemy_center - our_base.position).normalized()
-                else:
-                    direction = Point2((1, 0))
-
-                # 좌우 방향/후방 위치
-                radius = 8.0
-                perpendicular = Point2((-direction.y, direction.x))  # 수직 벡터
-                target_pos = enemy_center + perpendicular * radius
-                return target_pos
-            else:
-                # 근접 유닛: 전면 돌격
-                if self.bot.townhalls.exists:
-                    our_base = self.bot.townhalls.first
-                    direction = (enemy_center - our_base.position).normalized()
-                else:
-                    direction = Point2((1, 0))
-
-                return enemy_center - direction * 3.0
+            distance = 8.0 if unit.type_id in self.ranged_units else 3.0
+            return (
+                enemy_center + self._friendly_direction([unit], enemy_center) * distance
+            )
 
         # 기본: 적군을 향하는 위치
         return enemy_center
