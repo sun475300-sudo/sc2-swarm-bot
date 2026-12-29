@@ -2,10 +2,62 @@
 
 **한국어** · [English](README.en.md)　[![자동 테스트](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml/badge.svg?branch=main)](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/workflows/core-readiness.yml)
 
-`WickedZergBotPro`는 스타크래프트 II에서 저그를 조종하는 Python 봇입니다.
-정찰로 상대의 움직임을 파악하고 자원 채취, 기지 확장, 병력 생산과 전투를 지휘합니다.
+`WickedZergBotPro`는 **정찰부터 기지 운영과 전투까지** 맡는 Python 저그 봇입니다.
+대군주와 저글링으로 상대를 살피고 자원 채취와 병력 생산을 조절합니다.
+적이 초반에 몰려오면 기지 방어에 나섭니다.
 
-[빠른 시작](#시작하기) · [경기 실행과 검증](#실제-경기-검증) · [대회용 ZIP](#대회용-파일-만들기) · [문서 안내](docs/README.md) · [로드맵](ROADMAP.md)
+[빠른 시작](#시작하기) · [테란전 실행](#실제-경기-검증) · [검증 기록](#현재-상태) · [작동 원리](#어떻게-동작하나요) · [대회용 ZIP](#대회용-파일-만들기) · [문서 안내](docs/README.md) · [로드맵](ROADMAP.md)
+
+## 시작하기
+
+[Git](https://git-scm.com/downloads), [Python 3.11](https://www.python.org/downloads/), pnpm을 준비하세요.
+**자동 테스트는 게임 설치 없이 실행할 수 있습니다.**
+
+**1. 저장소 내려받기**
+
+```bash
+git clone https://github.com/sun475300-sudo/sc2-swarm-bot.git
+cd sc2-swarm-bot
+```
+
+**2. 가상 환경 만들기**
+
+Windows PowerShell
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+macOS 및 Linux
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+```
+
+**3. 개발 패키지 설치 및 테스트**
+
+```bash
+python -m pip install -r requirements-dev.txt
+pnpm test
+```
+
+## 실제 경기 검증
+
+[엔진과 맵 준비](docs/README.md#엔진과-맵-준비) 후 저장소 최상위 폴더에서 실행하세요.
+보통(Medium) 난이도의 테란 AI와 한 경기를 치릅니다.
+대전 조건만 미리 보려면 명령 끝에 `--dry-run`을 붙이세요.
+
+```bash
+python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --maps AbyssalReefLE --games 1 --seed 0 --output test_results/terran.json --replay-dir test_results/replays
+```
+
+경기 후 `test_results/terran.json`을 열어 **`games[0].result`에서 승패를 확인하세요.**
+위 명령은 최소 승률을 지정하지 않아 패배해도 정상 종료하면 `status`가 `passed`입니다.
+리플레이는 `test_results/replays/game_0001.SC2Replay`에 저장됩니다.
+
+[결과 JSON 읽기](docs/README.md#결과-json-읽기) · [여러 경기 실행과 승률 판정](docs/README.md#여러-경기-실행과-승률-판정)
 
 ## 현재 상태
 
@@ -20,65 +72,25 @@
 
 <!-- VERIFIED-STATUS:END -->
 
-[자동 검증 결과](data/reports/readiness.json)와 [실제 경기 기록](data/reports/medium-terran.json)은 각각 표에 표시된 버전을 기준으로 합니다.
-[정찰 오판 분석](docs/reports/2026-12-29-scout.md)에서 첫 확장이 늦어진 이유를, [일꾼 방어 비교](docs/reports/2026-12-29-workers.md)에서 시드별 일꾼 수와 후반 전차 피해를 확인할 수 있습니다.
+[자동 테스트](data/reports/readiness.json)와 [최근 테란전 두 경기](data/reports/medium-terran.json)는 각각 표에 표시한 버전의 기록입니다.
+[첫 테란전](docs/reports/2026-12-29-terran.md)에서 늦어졌던 첫 확장은 [정찰 오판을 수정](docs/reports/2026-12-29-scout.md)한 뒤 40.09초 빨라졌습니다.
+[일꾼 대피 방법을 바꾼 뒤](docs/reports/2026-12-29-workers.md)에는 두 시드 모두 10분 시점에 일하는 일꾼이 늘었지만, 전적은 1승 1패에서 2패로 바뀌었습니다.
 
-**목표**는 내장 AI의 보통(Medium) 난이도에서 승률 90% 이상을 기록하고 [AI Arena](https://aiarena.net)에 출전하는 것입니다.
-최근 테란전은 두 시드에서 한 경기씩 치렀습니다. 이 표본으로는 목표 달성 여부를 판단하기 어렵습니다.
-
-## 시작하기
-
-아래 예시는 [Git](https://git-scm.com/downloads), [Python 3.11](https://www.python.org/downloads/), pnpm을 사용합니다. 게임 설치는 실제 대전 단계에서만 필요합니다.
-
-```bash
-git clone https://github.com/sun475300-sudo/sc2-swarm-bot.git
-cd sc2-swarm-bot
-```
-
-**Windows PowerShell**
-
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-**macOS 및 Linux**
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-```
-
-가상 환경을 활성화한 뒤 저장소 최상위 폴더에서 실행합니다.
-
-```bash
-python -m pip install -r requirements-dev.txt
-pnpm test
-```
-
-## 실제 경기 검증
-
-[엔진과 맵 준비](docs/README.md#엔진과-맵-준비)를 마친 뒤 아래 명령으로 중간 난이도 테란 AI와 한 경기를 치릅니다.
-게임을 시작하지 않고 설정만 확인하려면 끝에 `--dry-run`을 붙입니다.
-
-```bash
-python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --maps AbyssalReefLE --games 1 --seed 0 --output test_results/terran.json --replay-dir test_results/replays
-```
-
-결과는 `test_results/terran.json`의 `games[0].result`에서 확인합니다.
-[여러 경기 실행과 승률 판정](docs/README.md#여러-경기-실행과-승률-판정)에는 종족별 실행 방법과 무승부 처리 기준이 있습니다.
+목표는 **보통 난이도 내장 AI 상대 승률 90% 이상**과 [AI Arena](https://aiarena.net) 출전입니다.
+버전별 두 경기로는 승률을 판단하기 어려워 [종족별로 30경기씩](ROADMAP.md#남은-일) 치를 계획입니다.
 
 ## 어떻게 동작하나요?
 
 ![게임 상태를 읽고 정찰한 뒤 생산과 전투를 결정해 유닛에 명령하는 과정](docs/images/how-it-works-ko.svg)
 
 여러 유닛을 함께 움직이는 군집 제어를 연구합니다.
-초반에는 [Atlas 공개 경기 48건](docs/ATLAS.md)에서 관찰한 순서로 앞마당, 추출장, 산란못을 준비합니다.
-저그전은 저글링 생산을 늘리고 테란전은 바퀴 소굴을 준비합니다.
-위협이나 확장 지연을 감지하면 기존 운영으로 전환합니다.
+일반 경기와 대회에서는 [Atlas의 공개 승리 경기 48건](docs/ATLAS.md)을 참고한 초반 전략을 사용합니다.
 
-일반 경기와 대회에서 이 전략을 기본으로 사용합니다.
-[게임 설정](wicked_zerg_challenger/game_config.py)의 `GameConfig.USE_ATLAS_OPENING`을 `False`로 바꾸면 기존 전략을 사용합니다.
+- 앞마당에 부화장을 짓고 추출장과 산란못을 차례로 준비합니다.
+- 저그전에서는 저글링 생산을 늘리고 테란전에서는 바퀴 소굴을 준비합니다.
+- 위협이 크거나 게임 시간 90초까지 두 번째 기지 건설을 시작하지 못하면 [기존 운영으로 전환](wicked_zerg_challenger/strategy/atlas_opening.py)합니다.
+
+[게임 설정](wicked_zerg_challenger/game_config.py)에서 `GameConfig.USE_ATLAS_OPENING`을 `False`로 바꾸면 기존 전략으로 시작합니다.
 `train_mode=True`에서는 기존 학습 전략을 유지합니다.
 
 ## 대회용 파일 만들기
@@ -87,8 +99,8 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 python create_arena_package.py --output-dir dist --name WickedZergBotPro_Arena.zip --no-open
 ```
 
-`dist/WickedZergBotPro_Arena.zip`을 생성합니다. AI Arena 서버 접속은 별도 확인이 필요합니다.
-[패키지 구성과 검증](docs/README.md#대회용-패키지)에서 포함 파일과 확인 절차를 볼 수 있습니다.
+`dist/WickedZergBotPro_Arena.zip`을 생성합니다.
+[패키지 구성과 검증](docs/README.md#대회용-패키지) 후 AI Arena 서버 접속은 별도로 확인하세요.
 
 ## 폴더 안내
 
