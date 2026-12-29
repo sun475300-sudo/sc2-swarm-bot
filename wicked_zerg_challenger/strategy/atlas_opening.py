@@ -321,13 +321,34 @@ class AtlasOpening:
         if queens < queen_target and b.townhalls.ready.idle:
             if train(Unit.QUEEN) or queens < 2:
                 return
+        self._produce_larva(train)
+
+    def _produce_larva(self, train):
+        b = self.bot
+        match = self.matchup
         lings = max(2, target_at(b.time + 17, 120, (0, *match.lings)))
         drones = target_at(b.time + 12, 120, match.workers)
-        if self.lings_ordered < lings or self._total(Unit.ZERGLING) < 1:
-            if train(Unit.ZERGLING):
-                self.lings_ordered += 2
+        workers = self._total(Unit.DRONE)
+        has_lings = self._total(Unit.ZERGLING) > 0
+        need_lings = self.lings_ordered < lings or not has_lings
+        need_drone = workers < drones
+
+        # 두 목표가 함께 밀리면 급격히 늘어나는 저글링 목표가 일꾼 생산을 독점할 수 있다.
+        if (
+            need_drone
+            and need_lings
+            and has_lings
+            and b.blackboard.threat.level < ThreatLevel.MEDIUM
+            and workers / drones < self.lings_ordered / lings
+        ):
+            if train(Unit.DRONE):
                 return
-        if self._total(Unit.DRONE) < drones and train(Unit.DRONE):
+            need_drone = False
+
+        if need_lings and train(Unit.ZERGLING):
+            self.lings_ordered += 2
+            return
+        if need_drone and train(Unit.DRONE):
             return
         if b.minerals >= 350 and train(Unit.ZERGLING):
             self.lings_ordered += 2

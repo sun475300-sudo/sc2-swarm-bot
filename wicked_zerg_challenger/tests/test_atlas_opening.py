@@ -19,7 +19,7 @@ from sc2.position import Point2
 from sc2.units import Units
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from blackboard import Blackboard
+from blackboard import Blackboard, ThreatLevel
 from early_scout_system import EarlyScoutSystem
 from production_controller import ProductionController
 from strategy.atlas_opening import AtlasOpening, MATCHUPS, target_at
@@ -232,6 +232,72 @@ def test_larva_allocation_depends_on_matchup(bot, race, expected):
     step(bot, 240)
     assert bot.atlas_opening.active
     bot.larva.first.train.assert_called_once_with(expected)
+
+
+@pytest.fixture
+def behind_worker_target(bot):
+    bot.enemy_race = Race.Zerg
+    bot.supply_cap, bot.supply_left = 42, 7
+    bot.townhalls.extend(piece(Unit.HATCHERY, i) for i in (4, 5))
+    bot.structures.extend(
+        [
+            piece(Unit.EXTRACTOR, 6),
+            piece(Unit.SPAWNINGPOOL, 7),
+            piece(Unit.EVOLUTIONCHAMBER, 8),
+        ]
+    )
+    del bot.units[16:]
+    bot.units.extend(piece(Unit.QUEEN, tag) for tag in (20, 21))
+    bot.units.extend(piece(Unit.ZERGLING, tag) for tag in range(30, 36))
+    bot.already_pending.side_effect = lambda kind: 4 if kind == Unit.ZERGLING else 0
+    bot.atlas_opening.lings_ordered = 14
+    bot.minerals = 54
+    bot.can_afford.side_effect = lambda kind: kind in (Unit.DRONE, Unit.ZERGLING)
+    return bot
+
+
+def test_peaceful_ling_wave_leaves_larvae_for_workers(behind_worker_target):
+    bot = behind_worker_target
+    step(bot, 196.61)
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+    assert bot.atlas_opening.lings_ordered == 14
+
+
+def test_pending_drones_reduce_worker_deficit_before_next_egg(behind_worker_target):
+    bot = behind_worker_target
+    bot.already_pending.side_effect = lambda kind: {
+        Unit.DRONE: 2,
+        Unit.ZERGLING: 4,
+    }.get(kind, 0)
+    step(bot, 196.61)
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+    assert bot.atlas_opening.lings_ordered == 16
+
+
+def test_worker_catchup_does_not_delay_defense_under_threat(behind_worker_target):
+    bot = behind_worker_target
+    bot.blackboard.threat.level = ThreatLevel.MEDIUM
+    step(bot, 196.61)
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+
+
+def test_worker_catchup_does_not_replace_last_defenders(behind_worker_target):
+    bot = behind_worker_target
+    bot.units = bot.units.filter(lambda unit: unit.type_id != Unit.ZERGLING)
+    bot.already_pending.side_effect = None
+    step(bot, 196.61)
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+
+
+def test_failed_worker_order_falls_back_to_due_ling_pair(behind_worker_target):
+    bot = behind_worker_target
+    bot.larva.first.train.side_effect = [False, True]
+    step(bot, 196.61)
+    assert [cmd.args[0] for cmd in bot.larva.first.train.call_args_list] == [
+        Unit.DRONE,
+        Unit.ZERGLING,
+    ]
+    assert bot.atlas_opening.lings_ordered == 16
 
 
 def test_speed_then_lair(bot):
