@@ -13,8 +13,8 @@
 
 | 검증 항목 | 결과 | 대상 커밋 · 한국 시간 |
 |:---|:---|:---|
-| 봇·도구 테스트 | 1,324 통과 · 0 실패 · 0 오류 · 0 건너뜀 (총 1,324건) | [`21ec48898feb`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/21ec48898febb78b6c09c4ccf2ac4be121c34b07) · 2026-12-29 11:18 |
-| 실제 SC2 경기 (이전 커밋) | 1경기 완료 · 0승 1패 0무 · 오류 0건 | [`df87785ac34e`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/df87785ac34e7c53142fc4f9f60f4b235df0169b) · 2026-12-29 11:01 |
+| 봇·도구 테스트 | 1,328 통과 · 0 실패 · 0 오류 · 0 건너뜀 (총 1,328건) | [`f855dec4c925`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/f855dec4c925dcc3f4e29befb82d0d7b8a92fb6b) · 2026-12-29 11:32 |
+| 실제 SC2 경기 (이전 커밋) | 1경기 완료 · 0승 1패 0무 · 오류 0건 | [`d9640c2591a1`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/d9640c2591a19c8e1b7646df280f04cd758b009f) · 2026-12-29 11:26 |
 
 경기 실행 완료 · 승률 기준 미설정 · 이 표본의 승률 0.0%
 
