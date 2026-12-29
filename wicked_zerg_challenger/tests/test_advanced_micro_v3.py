@@ -14,13 +14,15 @@ Tests cover:
 import os
 import sys
 import unittest
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 # Add parent directory to path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 try:
     from advanced_micro_controller_v3 import (
+        AdvancedMicroControllerV3,
         CorruptorMicro,
         FocusFireCoordinator,
         LurkerMicro,
@@ -28,6 +30,7 @@ try:
         RavagerMicro,
         ViperMicro,
     )
+    from sc2.ids.unit_typeid import UnitTypeId
     from sc2.position import Point2
 
     SC2_AVAILABLE = True
@@ -372,6 +375,13 @@ class TestFocusFireCoordinator(unittest.TestCase):
         self.assertEqual(self.focus_fire.target_damage_count[999], 1)
         self.assertNotIn(888, self.focus_fire.target_damage_count)
 
+    def test_dead_target_releases_a_surviving_attacker(self):
+        self.focus_fire.assign_target(1, 100)
+        self.focus_fire.assign_target(2, 101)
+        self.focus_fire.clear_dead_assignments({1, 2}, {101})
+        self.assertEqual(self.focus_fire.target_assignments, {2: 101})
+        self.assertEqual(self.focus_fire.target_damage_count, {101: 1})
+
     def test_select_focus_target_no_enemies(self):
         """Test focus target selection with no enemies"""
         mock_unit = Mock()
@@ -410,6 +420,90 @@ class TestFocusFireCoordinator(unittest.TestCase):
         target = self.focus_fire.select_focus_target(mock_unit, [enemy1, enemy2])
         self.assertIsNotNone(target)
         self.assertEqual(target.tag, 222)
+
+
+@unittest.skipIf(not SC2_AVAILABLE, "sc2 library not compatible with current protobuf")
+class TestFocusFireOrders(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot = SimpleNamespace(
+            do=Mock(return_value=True), unit_tags_received_action=set()
+        )
+        self.micro = AdvancedMicroControllerV3(self.bot)
+        self.focus = self.micro.focus_fire
+        self.roach = self.attacker(1)
+        self.weak, self.healthy = [
+            SimpleNamespace(
+                tag=tag, type_id=UnitTypeId.MARINE, position=Point2((2, 0)), health=hp
+            )
+            for tag, hp in [(100, 10), (101, 40)]
+        ]
+
+    @staticmethod
+    def attacker(tag):
+        return Mock(
+            tag=tag,
+            type_id=UnitTypeId.ROACH,
+            position=Point2((0, 0)),
+            ground_range=4,
+            can_attack_ground=True,
+        )
+
+    async def fire(self, *attackers):
+        await self.micro._execute_focus_fire(attackers, [self.weak, self.healthy])
+
+    async def test_same_roach_does_not_compete_with_its_previous_order(self):
+        await self.fire(self.roach)
+        await self.fire(self.roach)
+        self.assertEqual(self.focus.target_assignments, {1: 100})
+        self.assertEqual(self.focus.target_damage_count, {100: 1})
+
+    async def test_distribute_current_attackers_even_if_observation_order_changes(self):
+        other = self.attacker(2)
+        await self.fire(self.roach, other)
+        await self.fire(other, self.roach)
+        self.assertEqual(self.focus.target_assignments, {1: 100, 2: 101})
+        self.assertEqual(self.focus.target_damage_count, {100: 1, 101: 1})
+
+    async def test_equal_targets_keep_the_same_assignment_when_reordered(self):
+        self.healthy.health = self.weak.health
+        await self.fire(self.roach)
+        await self.micro._execute_focus_fire([self.roach], [self.healthy, self.weak])
+        self.assertEqual(self.focus.target_assignments, {1: 100})
+
+    async def test_no_enemies_clears_assignments_immediately(self):
+        await self.fire(self.roach)
+        await self.micro._execute_focus_fire([self.roach], [])
+        self.assertFalse(self.focus.target_assignments)
+        self.assertFalse(self.focus.target_damage_count)
+
+    async def test_scheduled_spell_is_not_overwritten_by_focus_fire(self):
+        self.roach.type_id = UnitTypeId.RAVAGER
+        self.bot.unit_tags_received_action.add(1)
+        await self.fire(self.roach)
+        self.roach.attack.assert_not_called()
+        self.assertFalse(self.focus.target_assignments)
+
+    async def test_automatic_commands_are_not_sent_twice_or_counted_on_failure(self):
+        self.roach.attack.return_value = False
+        other = self.attacker(2)
+        other.attack.return_value = True
+        await self.fire(self.roach, other)
+        self.bot.do.assert_not_called()
+        self.assertEqual(self.focus.target_assignments, {2: 100})
+
+    async def test_batch_submits_only_commands_and_continues_after_a_failure(self):
+        self.bot.do = AsyncMock(side_effect=[RuntimeError("rejected"), True])
+        first, second = object(), object()
+        await self.micro._do_actions(self.bot, [True, False, first, second])
+        self.assertEqual(self.bot.do.await_count, 2)
+        self.bot.do.assert_awaited_with(second)
+
+    async def test_rejected_manual_order_does_not_change_the_next_roachs_target(self):
+        self.bot.do = AsyncMock(side_effect=[False, True])
+        await self.fire(self.roach, self.attacker(2))
+        self.assertEqual(self.bot.do.await_count, 2)
+        self.assertEqual(self.focus.target_assignments, {2: 100})
+        self.assertEqual(self.focus.target_damage_count, {100: 1})
 
 
 # Run tests

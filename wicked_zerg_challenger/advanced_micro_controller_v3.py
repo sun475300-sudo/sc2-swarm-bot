@@ -1078,8 +1078,9 @@ class FocusFireCoordinator:
             candidates,
             key=lambda enemy: (
                 enemy.type_id not in self.priority_types,
-                self.target_damage_count[enemy.tag],
+                self.target_damage_count.get(enemy.tag, 0),
                 enemy.health,
+                enemy.tag,
             ),
             default=None,
         )
@@ -1094,6 +1095,11 @@ class FocusFireCoordinator:
             return False
         attack_range = getattr(unit, f"{weapon}_range", 0)
         return unit.position.distance_to(target.position) <= attack_range
+
+    def reset_assignments(self):
+        """직전 판단의 공격자를 이번 집중 공격 인원에 중복해서 세지 않는다."""
+        self.target_assignments.clear()
+        self.target_damage_count.clear()
 
     def assign_target(self, unit_tag: int, target_tag: int):
         """Assign unit to target."""
@@ -1111,30 +1117,17 @@ class FocusFireCoordinator:
     def clear_dead_assignments(
         self, alive_unit_tags: Set[int], alive_enemy_tags: Set[int]
     ):
-        """Remove assignments for dead units."""
-        # Remove dead attackers
-        dead_attackers = set(self.target_assignments.keys()) - alive_unit_tags
-        for tag in dead_attackers:
-            target = self.target_assignments.pop(tag, None)
-            if target is not None:
-                self.target_damage_count[target] = max(
-                    0, self.target_damage_count.get(target, 1) - 1
-                )
-
-        # Clear counts for dead targets
-        for target_tag in list(self.target_damage_count.keys()):
-            if target_tag not in alive_enemy_tags:
-                del self.target_damage_count[target_tag]
-
-        # * Phase 18: Hard limit cleanup to prevent memory leak *
-        if len(self.target_assignments) > self.max_tracked_units:
-            # Keep only the most recent half
-            entries = list(self.target_assignments.items())
-            self.target_assignments = dict(entries[-self.max_tracked_units // 2 :])
-            # Rebuild damage counts
-            self.target_damage_count.clear()
-            for _, target_tag in self.target_assignments.items():
-                self.target_damage_count[target_tag] += 1
+        """Keep only live attacker and target pairs."""
+        active = [
+            (attacker, target)
+            for attacker, target in self.target_assignments.items()
+            if attacker in alive_unit_tags and target in alive_enemy_tags
+        ]
+        if len(active) > self.max_tracked_units:
+            active = active[-self.max_tracked_units // 2 :]
+        self.reset_assignments()
+        for attacker, target in active:
+            self.assign_target(attacker, target)
 
 
 class AdvancedMicroControllerV3:
@@ -1174,18 +1167,27 @@ class AdvancedMicroControllerV3:
         )
 
     @staticmethod
+    async def _issue_action(bot, action) -> bool:
+        # burnysc2 기본 모드에서는 유닛 호출이 명령을 등록하고 성공 여부를 돌려준다.
+        if isinstance(action, bool):
+            return action
+        if action is None:
+            return False
+        result = bot.do(action)
+        if hasattr(result, "__await__"):
+            result = await result
+        return result is not False
+
+    @staticmethod
     async def _do_actions(bot, actions):
-        """Issue actions individually via bot.do() (burnysc2 7.x compatible)."""
+        """Issue commands individually, keeping later orders after a rejection."""
         if not actions:
             return
-        _action_logger = get_logger("MicroV3.do_actions")
         for action in actions:
             try:
-                result = bot.do(action)
-                if hasattr(result, "__await__"):
-                    await result
+                await AdvancedMicroControllerV3._issue_action(bot, action)
             except (AttributeError, RuntimeError, TypeError) as e:
-                _action_logger.debug("bot.do action failed: %s", e)
+                get_logger("MicroV3.do_actions").debug("bot.do action failed: %s", e)
 
     async def on_step(self, iteration: int):
         """
@@ -1264,41 +1266,35 @@ class AdvancedMicroControllerV3:
             )
 
     async def _execute_focus_fire(self, units, enemy_units):
-        """Execute focus fire coordination."""
-        if not units or not enemy_units:
+        """Count only the attacks accepted in the current update."""
+        self.focus_fire.reset_assignments()
+        if not units or not enemy_units or not UnitTypeId:
             return
 
-        combat_units = (
-            [
-                u
-                for u in units
-                if u.type_id
-                in {
-                    UnitTypeId.ZERGLING,
-                    UnitTypeId.ROACH,
-                    UnitTypeId.HYDRALISK,
-                    UnitTypeId.RAVAGER,
-                    UnitTypeId.MUTALISK,
-                }
-                and can_join_combat(self.bot, u.tag)
-            ]
-            if UnitTypeId
-            else []
+        types = {
+            UnitTypeId.ZERGLING,
+            UnitTypeId.ROACH,
+            UnitTypeId.HYDRALISK,
+            UnitTypeId.RAVAGER,
+            UnitTypeId.MUTALISK,
+        }
+        issued = getattr(self.bot, "unit_tags_received_action", ())
+        attackers = (
+            unit
+            for unit in units
+            if unit.type_id in types
+            and unit.tag not in issued
+            and can_join_combat(self.bot, unit.tag)
         )
-
-        actions = []
-        for unit in combat_units:
+        for unit in sorted(attackers, key=lambda unit: unit.tag):
             target = self.focus_fire.select_focus_target(unit, enemy_units)
-            if target:
-                self.focus_fire.assign_target(unit.tag, target.tag)
-                try:
-                    actions.append(unit.attack(target))
-                except (AttributeError, TypeError) as e:
-                    self.logger.debug(f"Focus fire attack failed: {e}")
-                    continue
-
-        if actions:
-            await AdvancedMicroControllerV3._do_actions(self.bot, actions)
+            if target is None:
+                continue
+            try:
+                if await self._issue_action(self.bot, unit.attack(target)):
+                    self.focus_fire.assign_target(unit.tag, target.tag)
+            except (AttributeError, RuntimeError, TypeError) as e:
+                self.logger.debug(f"Focus fire attack failed: {e}")
 
     async def _execute_infestor_micro(self, current_time: float, enemy_units):
         """* Phase 18: Execute Infestor Fungal/Neural micro."""
