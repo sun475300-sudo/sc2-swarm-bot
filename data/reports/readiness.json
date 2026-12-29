@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "checked_at": "2026-12-27T21:56:26.569416+00:00",
-  "source_commit": "963488837fedc675d52ab87cb3d5f26ed7bc0d2e",
+  "checked_at": "2026-12-29T00:10:58.415401+00:00",
+  "source_commit": "475f57353561b6f3efe06bb0b6400b290be9dff9",
   "unit_tests": {
-    "tests": 1199,
+    "tests": 1230,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "passed": 1199,
+    "passed": 1230,
     "status": "passed"
   },
   "real_games": {
