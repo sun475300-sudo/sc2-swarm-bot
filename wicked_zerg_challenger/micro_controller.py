@@ -31,6 +31,7 @@ from combat.stutter_step_kiting import StutterStepKiting
 from combat.targeting import select_target
 from combat.terrain_analysis import ChokePointDetector
 from combat.threat_response import SplashThreatHandler
+from unit_authority_manager import can_join_combat
 
 
 class BoidsController:
@@ -301,18 +302,11 @@ class BoidsController:
         if not UnitTypeId or not hasattr(self.bot, "units"):
             return []
         units = self.bot.units
-        retreating = getattr(
-            getattr(self.bot, "combat", None), "retreating_tags", set()
-        )
-        is_reserved = getattr(
-            getattr(self.bot, "unit_authority", None), "is_reserved", None
-        )
 
         def is_available(unit) -> bool:
-            if unit.type_id not in self.combat_unit_types or unit.tag in retreating:
-                return False
-            # 정찰 등으로 예약된 유닛은 전투 마이크로가 움직이지 않는다
-            return is_reserved is None or is_reserved(unit.tag) is not True
+            return unit.type_id in self.combat_unit_types and can_join_combat(
+                self.bot, unit.tag
+            )
 
         if hasattr(units, "filter"):
             return units.filter(is_available)

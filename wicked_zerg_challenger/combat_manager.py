@@ -60,6 +60,7 @@ from combat.rally_point_calculator import (
     update_rally_point,
 )
 
+from unit_authority_manager import can_join_combat
 from utils.distance_cache import DistanceCache
 from utils.frame_cache import FrameCache
 
@@ -279,7 +280,7 @@ class CombatManager:
             return
         units = self._filter_army_units(getattr(self.bot, "units", []))
         enemy_units = getattr(self.bot, "enemy_units", [])
-        await self._execute_combat(units, enemy_units)
+        await self._execute_combat(self._available_for_attack(units), enemy_units)
 
     def _should_skip_combat_frame(self, iteration: int) -> bool:
         if self._is_emergency():
@@ -3101,7 +3102,10 @@ class CombatManager:
                 return
 
             combat_types = set(self._SUPPLY_TABLE.keys())
-            our_army = self.bot.units.filter(lambda u: u.type_id in combat_types)
+            our_army = self.bot.units.filter(
+                lambda u: u.type_id in combat_types
+                and can_join_combat(self.bot, u.tag, self.retreating_tags)
+            )
             if not our_army.exists:
                 return
 
@@ -3158,11 +3162,10 @@ class CombatManager:
     def _available_for_attack(self, units):
         board = getattr(self.bot, "blackboard", None)
         defenders = board.get("defense_unit_tags", set()) if board else set()
-        if not self.retreating_tags and not defenders:
-            return units
         return self._filter_collection(
             units,
-            lambda u: u.tag not in self.retreating_tags and u.tag not in defenders,
+            lambda u: u.tag not in defenders
+            and can_join_combat(self.bot, u.tag, self.retreating_tags),
         )
 
     def _order_retreat(self, unit, target):
@@ -4359,7 +4362,7 @@ class CombatManager:
             return
 
         for unit in alive_harassers:
-            if unit.tag in self.retreating_tags:
+            if not can_join_combat(self.bot, unit.tag, self.retreating_tags):
                 continue
             hp_fraction = getattr(unit, "health_percentage", None)
             if hp_fraction is None:
@@ -4840,7 +4843,7 @@ class CombatManager:
             f"[COUNTERATTACK] [{int(current_time)}s] Launching counterattack after base loss!"
         )
 
-        army_units = self._filter_army_units(self.bot.units)
+        army_units = self._available_for_attack(self._filter_army_units(self.bot.units))
         if not army_units:
             return
 

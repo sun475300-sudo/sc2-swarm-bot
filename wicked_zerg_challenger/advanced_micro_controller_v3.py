@@ -20,6 +20,7 @@ Integration:
 from collections import defaultdict
 from typing import Dict, Optional, Set
 
+from unit_authority_manager import can_join_combat
 from utils.logger import get_logger
 
 try:
@@ -1222,12 +1223,9 @@ class AdvancedMicroControllerV3:
 
     def _available_units(self, unit_type):
         units = self.bot.units(unit_type)
-        retreating = getattr(
-            getattr(self.bot, "combat", None), "retreating_tags", set()
-        )
-        if not retreating:
-            return units
-        return units.filter(lambda unit: unit.tag not in retreating)
+        if hasattr(units, "filter"):
+            return units.filter(lambda unit: can_join_combat(self.bot, unit.tag))
+        return [unit for unit in units if can_join_combat(self.bot, unit.tag)]
 
     async def _execute_ravager_micro(self, current_time: float, enemy_units):
         """Execute Ravager Corrosive Bile shots."""
@@ -1270,15 +1268,11 @@ class AdvancedMicroControllerV3:
         if not units or not enemy_units:
             return
 
-        retreating = getattr(
-            getattr(self.bot, "combat", None), "retreating_tags", set()
-        )
         combat_units = (
             [
                 u
                 for u in units
-                if u.tag not in retreating
-                and u.type_id
+                if u.type_id
                 in {
                     UnitTypeId.ZERGLING,
                     UnitTypeId.ROACH,
@@ -1286,6 +1280,7 @@ class AdvancedMicroControllerV3:
                     UnitTypeId.RAVAGER,
                     UnitTypeId.MUTALISK,
                 }
+                and can_join_combat(self.bot, u.tag)
             ]
             if UnitTypeId
             else []

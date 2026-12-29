@@ -21,6 +21,8 @@ sys.path.insert(
 from sc2.ids.unit_typeid import UnitTypeId
 from sc2.position import Point2
 
+from combat.harassment_coordinator import HarassmentCoordinator
+from combat.multi_prong_coordinator import MultiProngCoordinator
 from early_scout_system import EarlyScoutSystem
 from micro_controller import BoidsController
 from scouting.advanced_scout_system_v2 import (
@@ -49,6 +51,9 @@ class FakeUnit:
 
     def distance_to(self, other):
         return self.position.distance_to(getattr(other, "position", other))
+
+    def attack(self, target):
+        return (self.tag, target)
 
     def move(self, target, queue=False):
         return (self.tag, target)
@@ -227,6 +232,44 @@ def test_micro_controller_leaves_reserved_scouts_alone():
     controller.bot = bot
     controller.combat_unit_types = {UnitTypeId.ZERGLING}
     assert [u.tag for u in controller._get_combat_units()] == [2]
+
+
+def test_multi_prong_rechecks_roles_after_assigning_units():
+    bot = FakeBot([FakeUnit(1), FakeUnit(2)])
+    coord = MultiProngCoordinator(bot)
+    coord._assign_units_to_prongs()
+    target = bot.enemy_start_locations[0]
+    coord.prong_targets["main_army"] = target
+    coord.prong_targets["zergling_runby"] = target
+    bot.unit_authority.reserve_unit(1, SCOUT)
+    asyncio.run(coord._execute_multi_prong())
+    assert bot.issued == [(2, target)]
+
+
+def test_runby_drops_a_zergling_reassigned_to_scouting():
+    bot = FakeBot([FakeUnit(1), FakeUnit(2)])
+    coord = HarassmentCoordinator(bot)
+    coord.zergling_runby_tags = {1, 2}
+    for tag in coord.zergling_runby_tags:
+        bot.unit_authority.request_unit(
+            tag, "Harassment_Runby", AuthorityLevel.TACTICAL
+        )
+    bot.unit_authority.reserve_unit(1, SCOUT)
+    target = bot.enemy_start_locations[0]
+    coord._find_enemy_mineral_line = Mock(return_value=target)
+    asyncio.run(coord._manage_zergling_runby())
+    assert bot.issued == [(2, target)]
+    assert coord.zergling_runby_tags == {2}
+    assert coord.zergling_runby_active
+    assert bot.unit_authority.has_authority(1, SCOUT)
+
+    bot.issued.clear()
+    bot.unit_authority.reserve_unit(2, SCOUT)
+    coord.zergling_runby_cooldown = bot.time + 30
+    asyncio.run(coord._manage_zergling_runby())
+    assert not coord.zergling_runby_tags
+    assert not coord.zergling_runby_active
+    assert bot.issued == []
 
 
 def test_early_scouts_keep_half_the_zerglings_home_and_hold_their_role():

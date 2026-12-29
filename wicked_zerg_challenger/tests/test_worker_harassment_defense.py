@@ -13,6 +13,7 @@ from advanced_micro_controller_v3 import AdvancedMicroControllerV3, FocusFireCoo
 from combat_manager import CombatManager
 from sc2.ids.unit_typeid import UnitTypeId
 from sc2.position import Point2
+from unit_authority_manager import UnitAuthorityManager
 
 
 class FakeUnits(list):
@@ -137,6 +138,53 @@ class TestWorkerHarassmentDefense(unittest.TestCase):
         self.assertIs(focus.select_focus_target(roach, [medivac, marine]), marine)
         marine.position = Point2((6, 0))
         self.assertIsNone(focus.select_focus_target(roach, [medivac, marine]))
+
+    def test_scout_skips_attack_and_focus_fire_until_released(self):
+        bot = FakeBot()
+        bot.combat = CombatManager(bot)
+        bot.unit_authority = UnitAuthorityManager(bot)
+        bot.units = UnitSource(
+            FakeUnit(tag, UnitTypeId.ZERGLING, Point2((91, 90)), True)
+            for tag in (40, 41)
+        )
+        for ling in bot.units:
+            ling.ground_range = 1
+        bot.enemy_units.append(FakeUnit(200, UnitTypeId.MARINE, Point2((92, 90)), True))
+        micro = AdvancedMicroControllerV3(bot)
+        bot.unit_authority.reserve_unit(40, "AdvancedScoutingV2")
+
+        asyncio.run(micro._execute_focus_fire(bot.units, bot.enemy_units))
+        self.assertEqual(bot.actions, [("attack", 41, 200)])
+        self.assertEqual(micro.focus_fire.target_assignments, {41: 200})
+        self.assertEqual(micro._available_units(UnitTypeId.ZERGLING).tags, {41})
+        self.assertEqual(bot.combat._available_for_attack(bot.units).tags, {41})
+
+        bot.unit_authority.release_unit(40, "AdvancedScoutingV2")
+        bot.actions.clear()
+        asyncio.run(micro._execute_focus_fire(bot.units, bot.enemy_units))
+        self.assertEqual(bot.actions, [("attack", 40, 200), ("attack", 41, 200)])
+        self.assertEqual(bot.combat._available_for_attack(bot.units).tags, {40, 41})
+
+    def test_retreat_and_old_harassment_orders_leave_a_scout_alone(self):
+        bot = FakeBot()
+        bot.combat = CombatManager(bot)
+        bot.unit_authority = UnitAuthorityManager(bot)
+        bot.units = UnitSource(
+            FakeUnit(tag, UnitTypeId.ROACH, Point2((90, 90)), True)
+            for tag in (41, 42, 43)
+        )
+        bot.units.append(FakeUnit(40, UnitTypeId.ZERGLING, Point2((90, 90)), True))
+        bot.enemy_units = FakeUnits(
+            FakeUnit(tag, UnitTypeId.MARINE, Point2((92, 90)), True)
+            for tag in range(200, 220)
+        )
+        bot.combat.harass_units = {40}
+        bot.unit_authority.reserve_unit(40, "AdvancedScoutingV2")
+
+        asyncio.run(bot.combat._evaluate_army_retreat(1))
+        asyncio.run(bot.combat.manage_harass_units(1))
+        self.assertEqual(bot.combat.retreating_tags, {41, 42, 43})
+        self.assertEqual([action[1] for action in bot.actions], [41, 42, 43])
 
     def test_retreat_survives_attack_and_micro_until_safe(self):
         bot = FakeBot()

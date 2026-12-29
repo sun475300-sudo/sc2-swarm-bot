@@ -23,6 +23,7 @@ Features:
 from enum import Enum
 from typing import Dict, List, Optional, Set
 
+from unit_authority_manager import AuthorityLevel, can_join_combat
 from utils.logger import get_logger
 
 try:
@@ -42,12 +43,6 @@ except ImportError:
     Point2 = tuple
     Unit = object
     Units = list
-
-try:
-    from unit_authority_manager import AuthorityLevel, UnitAuthorityManager
-except ImportError:
-    UnitAuthorityManager = None
-    AuthorityLevel = None
 
 
 class AggressiveMode(Enum):
@@ -301,7 +296,7 @@ class HarassmentCoordinator:
         """
         Zergling Run-by 관리 (Unit Authority 적용)
         """
-        if not hasattr(self.bot, "unit_authority"):
+        if not getattr(self.bot, "unit_authority", None):
             return  # Authority Manager 필수
 
         game_time = getattr(self.bot, "time", 0)
@@ -310,7 +305,7 @@ class HarassmentCoordinator:
         active_lings = []
         for tag in list(self.zergling_runby_tags):
             unit = self.bot.units.find_by_tag(tag)
-            if not unit:
+            if not unit or not can_join_combat(self.bot, tag):
                 self.zergling_runby_tags.discard(tag)
                 continue
 
@@ -327,6 +322,7 @@ class HarassmentCoordinator:
             active_lings.append(unit)
 
         # 런바이 진행 중이면 유지
+        self.zergling_runby_active = bool(active_lings)
         if active_lings:
             target = self._find_enemy_mineral_line()
             if target:
@@ -349,6 +345,7 @@ class HarassmentCoordinator:
         # * 저글링 확인 *
         zerglings = self.bot.units(UnitTypeId.ZERGLING).filter(
             lambda u: u.tag not in self.zergling_runby_tags
+            and can_join_combat(self.bot, u.tag)
         )
         # * Phase 32: 최소 8마리로 하향 (이전: 12 - 중반 전에 절대 미발동)
         if len(zerglings) < 8:  # 최소 8마리 (본대 유지 위해)
@@ -834,6 +831,7 @@ class HarassmentCoordinator:
         # 유닛 확보 (저글링)
         candidates = self.bot.units(UnitTypeId.ZERGLING).filter(
             lambda u: u.tag not in self.zergling_runby_tags
+            and can_join_combat(self.bot, u.tag)
         )
         if len(candidates) < 8:
             return

@@ -6,7 +6,7 @@ Unit Authority Manager - 유닛 제어 권한 관리 시스템
 
 from collections import defaultdict
 from enum import IntEnum
-from typing import Dict, Set
+from typing import Dict, Optional, Set
 
 from utils.logger import get_logger
 
@@ -24,6 +24,18 @@ except ImportError:
 
 # 정찰 전용 저글링 수. 초반 정찰과 상시 정찰을 합친 한도이며 나머지는 전투에 남긴다.
 SCOUT_LING_LIMIT = 2
+
+
+def can_join_combat(
+    bot: BotAI, unit_tag: int, retreating_tags: Optional[Set[int]] = None
+) -> bool:
+    """공격조 편성 후에도 바뀔 수 있는 후퇴 및 정찰 임무를 명령 직전에 확인한다."""
+    if retreating_tags is None:
+        retreating_tags = getattr(getattr(bot, "combat", None), "retreating_tags", ())
+    if unit_tag in retreating_tags:
+        return False
+    is_reserved = getattr(getattr(bot, "unit_authority", None), "is_reserved", None)
+    return is_reserved is None or is_reserved(unit_tag) is not True
 
 
 class AuthorityLevel(IntEnum):
