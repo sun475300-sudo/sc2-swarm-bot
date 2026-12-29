@@ -241,6 +241,27 @@ class TestHarassmentMission(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.manager._available_for_attack(army)), 5)
         self.assertEqual({a[1] for a in self.bot.actions}, self.manager.harass_units)
 
+    async def check_ground_only_harass(self, game_time):
+        self.bot.time = game_time
+        self.manager.harass_units.clear()
+        self.bot.units.extend(
+            FakeUnit(tag, UnitTypeId.ZERGLING, Point2((55, 55)), True)
+            for tag in range(51, 56)
+        )
+        army = self.bot.units(UnitTypeId.ZERGLING)
+        await self.manager._execute_multitasking(army, [], self.bot.enemy_units, 22)
+        self.assertEqual(self.manager.harass_units, army.tags)
+        self.assertCountEqual(
+            self.bot.actions,
+            [("attack", unit.tag, self.bot.enemy_start_locations[0]) for unit in army],
+        )
+
+    async def test_ground_only_harassment_before_first_pressure_window(self):
+        await self.check_ground_only_harass(165)
+
+    async def test_ground_only_harassment_between_timing_windows(self):
+        await self.check_ground_only_harass(285)
+
     async def test_previous_scout_order_is_not_overwritten_in_same_observation(self):
         self.bot.unit_tags_received_action = {40}
         await self.manager.manage_harass_units(22)

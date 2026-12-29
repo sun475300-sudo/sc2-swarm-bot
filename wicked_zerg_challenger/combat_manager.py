@@ -38,6 +38,8 @@ else:
             INFESTOR = "INFESTOR"
             VIPER = "VIPER"
             QUEEN = "QUEEN"
+            OBSERVER = "OBSERVER"
+            OVERSEER = "OVERSEER"
 
 
 from combat.assignment_manager import UNIT_SUPPLY, cleanup_assignments, unit_supply
@@ -487,38 +489,33 @@ class CombatManager:
         # === TASK 2.2: Kill Squad (Hunt Observers/Overseers) - Phase 17 ===
         # Corruptors/Mutas로 관측선/감시군주 사냥
         if self._has_units(air_units):
-            try:
-                from sc2.ids.unit_typeid import UnitTypeId
-
-                targets = self.bot.enemy_units.filter(
-                    lambda u: u.type_id in {UnitTypeId.OBSERVER, UnitTypeId.OVERSEER}
-                )
-                if targets:
-                    # * FIX: available_air 미정의 방지 - 잠금된 유닛 제외하여 사전 계산 *
-                    _locked = set()
-                    if (
-                        hasattr(self.bot, "harassment_coordinator")
-                        and self.bot.harassment_coordinator
-                    ):
-                        _locked = getattr(
-                            self.bot.harassment_coordinator, "locked_units", set()
+            targets = self.bot.enemy_units.filter(
+                lambda u: u.type_id in {UnitTypeId.OBSERVER, UnitTypeId.OVERSEER}
+            )
+            if targets:
+                # * FIX: available_air 미정의 방지 - 잠금된 유닛 제외하여 사전 계산 *
+                _locked = set()
+                if (
+                    hasattr(self.bot, "harassment_coordinator")
+                    and self.bot.harassment_coordinator
+                ):
+                    _locked = getattr(
+                        self.bot.harassment_coordinator, "locked_units", set()
+                    )
+                hunters = [
+                    u
+                    for u in air_units
+                    if u.tag not in _locked
+                    and u.type_id in {UnitTypeId.CORRUPTOR, UnitTypeId.MUTALISK}
+                ]
+                if hunters:
+                    target = targets.closest_to(hunters[0])
+                    # Priority 60 (Main Attack(50)보다 높음)
+                    tasks_to_execute.append(("kill_squad", target, 60))
+                    if iteration % 50 == 0:
+                        self.logger.info(
+                            f"[{int(game_time)}s] KILL SQUAD ACTIVATED: Hunting {target.type_id.name}"
                         )
-                    hunters = [
-                        u
-                        for u in air_units
-                        if u.tag not in _locked
-                        and u.type_id in {UnitTypeId.CORRUPTOR, UnitTypeId.MUTALISK}
-                    ]
-                    if hunters:
-                        target = targets.closest_to(hunters[0])
-                        # Priority 60 (Main Attack(50)보다 높음)
-                        tasks_to_execute.append(("kill_squad", target, 60))
-                        if iteration % 50 == 0:
-                            self.logger.info(
-                                f"[{int(game_time)}s] KILL SQUAD ACTIVATED: Hunting {target.type_id.name}"
-                            )
-            except ImportError:
-                pass
 
         if (
             not macro_lock
@@ -552,83 +549,67 @@ class CombatManager:
                 self.logger.info("Detected victory - attacking enemy base!")
 
         # === TASK 2.5: * 초반 저글링 압박 (3:00-4:30) * ===
-        # 저글링 8마리 이상이면 압박
         if not macro_lock and 180 <= game_time <= 270:  # 3:00-4:30
-            try:
-                from sc2.ids.unit_typeid import UnitTypeId
+            zerglings = [
+                u
+                for u in ground_army
+                if hasattr(u, "type_id") and u.type_id == UnitTypeId.ZERGLING
+            ]
 
-                zerglings = [
-                    u
-                    for u in ground_army
-                    if hasattr(u, "type_id") and u.type_id == UnitTypeId.ZERGLING
-                ]
-
-                # * 저글링 4마리 이상이면 압박 (기존 8마리 -> 4마리로 완화)
-                if len(zerglings) >= 4:
-                    enemy_base = self._get_enemy_base_location()
-                    if enemy_base:
-                        # Priority 75
-                        tasks_to_execute.append(("early_pressure", enemy_base, 75))
-                        if iteration % 50 == 0:
-                            self.logger.info(
-                                f"[{int(game_time)}s] [*] EARLY PRESSURE: {len(zerglings)} lings! [*]"
-                            )
-            except ImportError:
-                pass
+            # * 저글링 4마리 이상이면 압박 (기존 8마리 -> 4마리로 완화)
+            if len(zerglings) >= 4:
+                enemy_base = self._get_enemy_base_location()
+                if enemy_base:
+                    # Priority 75
+                    tasks_to_execute.append(("early_pressure", enemy_base, 75))
+                    if iteration % 50 == 0:
+                        self.logger.info(
+                            f"[{int(game_time)}s] [*] EARLY PRESSURE: {len(zerglings)} lings! [*]"
+                        )
 
         # === TASK 2.6: * MID-GAME TIMING ATTACK (5-8분) * ===
         # 상대가 테크 올리기 전에 중반 타이밍 공격으로 압박
         if not macro_lock and 300 <= game_time <= 480:  # 5-8분
-            try:
-                from sc2.ids.unit_typeid import UnitTypeId
+            # 바퀴 + 저글링 조합 타이밍 공격
+            roaches = [
+                u
+                for u in ground_army
+                if hasattr(u, "type_id") and u.type_id == UnitTypeId.ROACH
+            ]
+            zerglings = [
+                u
+                for u in ground_army
+                if hasattr(u, "type_id") and u.type_id == UnitTypeId.ZERGLING
+            ]
+            banelings = [
+                u
+                for u in ground_army
+                if hasattr(u, "type_id") and u.type_id == UnitTypeId.BANELING
+            ]
 
-                # 바퀴 + 저글링 조합 타이밍 공격
-                roaches = [
-                    u
-                    for u in ground_army
-                    if hasattr(u, "type_id") and u.type_id == UnitTypeId.ROACH
-                ]
-                zerglings = [
-                    u
-                    for u in ground_army
-                    if hasattr(u, "type_id") and u.type_id == UnitTypeId.ZERGLING
-                ]
-                banelings = [
-                    u
-                    for u in ground_army
-                    if hasattr(u, "type_id") and u.type_id == UnitTypeId.BANELING
-                ]
-
-                # * BALANCED: 바퀴 5마리 OR 저글링 12마리 OR 맹독충 4마리
-                if len(roaches) >= 5 or len(zerglings) >= 12 or len(banelings) >= 4:
-                    enemy_base = self._get_enemy_base_location()
-                    if enemy_base:
-                        # Priority 75 (higher than counter_attack)
-                        tasks_to_execute.append(("mid_timing_attack", enemy_base, 75))
-            except ImportError:
-                pass
+            # * BALANCED: 바퀴 5마리 OR 저글링 12마리 OR 맹독충 4마리
+            if len(roaches) >= 5 or len(zerglings) >= 12 or len(banelings) >= 4:
+                enemy_base = self._get_enemy_base_location()
+                if enemy_base:
+                    # Priority 75 (higher than counter_attack)
+                    tasks_to_execute.append(("mid_timing_attack", enemy_base, 75))
 
         # === TASK 2.7: *** 10-15분 강력한 타이밍 공격 *** ===
         # * FIX: 15분까지만 (이후는 main_attack이 처리)
         # 3베이스 포화 후 강력한 타이밍 공격
         if 600 <= game_time <= 900:  # 10-15분 (기존 10-20분 -> 10-15분)
-            try:
-                from sc2.ids.unit_typeid import UnitTypeId
+            army_supply = sum(self._unit_supply(u) for u in ground_army)
 
-                army_supply = sum(self._unit_supply(u) for u in ground_army)
-
-                # * 서플라이 40 이상이면 강력한 타이밍 공격
-                if army_supply >= 40:
-                    enemy_base = self._get_enemy_base_location()
-                    if enemy_base:
-                        # Priority 75 (main_attack보다 높지만 80은 아님)
-                        tasks_to_execute.append(("major_timing_attack", enemy_base, 75))
-                        if iteration % 50 == 0:
-                            self.logger.info(
-                                f"[{int(game_time)}s] [*][*][*] MAJOR TIMING ATTACK: {army_supply} supply army! [*][*][*]"
-                            )
-            except ImportError:
-                pass
+            # * 서플라이 40 이상이면 강력한 타이밍 공격
+            if army_supply >= 40:
+                enemy_base = self._get_enemy_base_location()
+                if enemy_base:
+                    # Priority 75 (main_attack보다 높지만 80은 아님)
+                    tasks_to_execute.append(("major_timing_attack", enemy_base, 75))
+                    if iteration % 50 == 0:
+                        self.logger.info(
+                            f"[{int(game_time)}s] [*][*][*] MAJOR TIMING ATTACK: {army_supply} supply army! [*][*][*]"
+                        )
 
         if not macro_lock and not base_threat and game_time > 180:
             expansion = visible_expansion(self.bot)
