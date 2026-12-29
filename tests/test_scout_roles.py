@@ -237,10 +237,10 @@ def test_micro_controller_leaves_reserved_scouts_alone():
 def test_multi_prong_rechecks_roles_after_assigning_units():
     bot = FakeBot([FakeUnit(1), FakeUnit(2)])
     coord = MultiProngCoordinator(bot)
-    coord._assign_units_to_prongs()
     target = bot.enemy_start_locations[0]
     coord.prong_targets["main_army"] = target
     coord.prong_targets["zergling_runby"] = target
+    coord._assign_units_to_prongs([1, 2], [], [])
     bot.unit_authority.reserve_unit(1, SCOUT)
     asyncio.run(coord._execute_multi_prong())
     assert bot.issued == [(2, target)]

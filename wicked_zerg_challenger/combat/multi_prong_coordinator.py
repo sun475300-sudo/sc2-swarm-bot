@@ -23,7 +23,6 @@ try:
     from sc2.bot_ai import BotAI
     from sc2.ids.unit_typeid import UnitTypeId
     from sc2.position import Point2
-    from sc2.units import Units
 except ImportError:
 
     class BotAI:
@@ -35,7 +34,17 @@ except ImportError:
         MUTALISK = "MUTALISK"
 
     Point2 = tuple
-    Units = list
+
+
+GROUND_BASES = {
+    "HATCHERY",
+    "LAIR",
+    "HIVE",
+    "COMMANDCENTER",
+    "ORBITALCOMMAND",
+    "PLANETARYFORTRESS",
+    "NEXUS",
+}
 
 
 class MultiProngCoordinator:
@@ -65,130 +74,97 @@ class MultiProngCoordinator:
         self.attack_active = False
         self.attack_start_time = 0
 
-        # * Performance Optimization: 캐싱 변수 *
-        self._cached_army_count = 0
-        self._cached_muta_count = 0
-        self._last_count_update = 0
-
     async def on_step(self, iteration: int):
-        """매 프레임 실행"""
+        if iteration % 44 != 0:
+            return
         try:
-            if iteration % 44 == 0:
-                # Check if we should initiate multi-prong
-                if self._should_initiate_attack():
-                    await self._plan_multi_prong_attack()
+            if not self._plan_multi_prong_attack():
+                self._clear_attack()
+                return
+            if not self.attack_active:
+                self.attack_start_time = self.bot.time
+                self.logger.info(
+                    f"[{int(self.bot.time)}s] MULTI-PRONG ATTACK INITIATED"
+                )
+            self.attack_active = True
+            await self._execute_multi_prong()
+        except Exception:
+            self._clear_attack()
+            self.logger.exception("Multi-prong attack failed")
 
-                # Execute multi-prong
-                if self.attack_active:
-                    await self._execute_multi_prong()
+    def _clear_attack(self):
+        self.attack_active = False
+        self.attack_start_time = 0
+        for name, tags in self.prong_assignments.items():
+            tags.clear()
+            self.prong_targets[name] = None
 
-        except Exception as e:
-            if iteration % 50 == 0:
-                self.logger.error(f"[MULTI_PRONG] Error: {e}")
-
-    def _should_initiate_attack(self) -> bool:
-        """
-        다방향 공격을 시작할지 결정
-
-        성능 최적화:
-        - 병력 수 계산을 2초마다만 수행 (캐시 활용)
-        """
-        if not hasattr(self.bot, "units"):
+    def _plan_multi_prong_attack(self) -> bool:
+        harassment = getattr(self.bot, "harassment_coord", None)
+        if getattr(harassment, "zergling_runby_active", False):
             return False
 
-        # * Harassment가 활성화되어 있으면 Multi-Prong 중단 (충돌 방지) *
-        if hasattr(self.bot, "harassment_coord") and self.bot.harassment_coord:
-            # Harassment가 Zergling을 사용 중인지 확인
-            if hasattr(self.bot.harassment_coord, "zergling_runby_active"):
-                if self.bot.harassment_coord.zergling_runby_active:
-                    return False  # Harassment 우선
+        board = getattr(self.bot, "blackboard", None)
+        defenders = board.get("defense_unit_tags", set()) if board else set()
 
-        # * 캐싱: 2초마다만 병력 수 재계산 *
-        current_time = self.bot.time
-        if current_time - self._last_count_update >= 2.0:
-            self._cached_army_count = (
-                self.bot.units(UnitTypeId.ZERGLING).amount
-                + self.bot.units(UnitTypeId.ROACH).amount * 2
-            )
-            self._cached_muta_count = self.bot.units(UnitTypeId.MUTALISK).amount
-            self._last_count_update = current_time
+        def available_tags(unit_type):
+            return [
+                unit.tag
+                for unit in self.bot.units(unit_type)
+                if unit.tag not in defenders and can_join_combat(self.bot, unit.tag)
+            ]
 
-        # 최소 요구사항: 20 army supply + 4 mutalisk
-        return self._cached_army_count >= 20 and self._cached_muta_count >= 4
+        mutalisks = available_tags(UnitTypeId.MUTALISK)
+        if len(mutalisks) < 4:
+            return False
+        zerglings = available_tags(UnitTypeId.ZERGLING)
+        roaches = available_tags(UnitTypeId.ROACH)
+        if len(zerglings) * 0.5 + len(roaches) * 2 < 20:
+            return False
+        if not self._assign_targets_to_prongs():
+            return False
+        self._assign_units_to_prongs(zerglings, roaches, mutalisks)
+        return True
 
-    async def _plan_multi_prong_attack(self):
-        """다방향 공격 계획"""
-        self.logger.info(
-            f"[{int(self.bot.time)}s] [*] MULTI-PRONG ATTACK INITIATED [*]"
-        )
+    def _assign_units_to_prongs(self, zerglings, roaches, mutalisks):
+        """매번 살아 있는 병력으로 공격조를 새로 편성해 중복 명령을 막는다."""
+        zerglings = sorted(zerglings)
+        split = int(len(zerglings) * 0.7)
+        if self.prong_targets["zergling_runby"] is None:
+            split = len(zerglings)
+        self.prong_assignments["main_army"] = set(zerglings[:split]).union(roaches)
+        self.prong_assignments["zergling_runby"] = set(zerglings[split:])
+        self.prong_assignments["mutalisk_harass"] = set(mutalisks)
 
-        # Assign units to prongs
-        self._assign_units_to_prongs()
-
-        # Assign targets to prongs
-        self._assign_targets_to_prongs()
-
-        self.attack_active = True
-        self.attack_start_time = self.bot.time
-
-    def _assign_units_to_prongs(self):
-        """유닛을 각 공격조에 할당"""
-        zerglings = self.bot.units(UnitTypeId.ZERGLING)
-        mutalisks = self.bot.units(UnitTypeId.MUTALISK)
-        roaches = self.bot.units(UnitTypeId.ROACH)
-
-        # Main Army: 70% of ground units
-        main_army_size = int(len(zerglings) * 0.7)
-        for ling in zerglings[:main_army_size]:
-            self.prong_assignments["main_army"].add(ling.tag)
-
-        for roach in roaches:
-            self.prong_assignments["main_army"].add(roach.tag)
-
-        # Zergling Runby: 30% of zerglings
-        for ling in zerglings[main_army_size:]:
-            self.prong_assignments["zergling_runby"].add(ling.tag)
-
-        # Mutalisk Harass: All mutalisks
-        for muta in mutalisks:
-            self.prong_assignments["mutalisk_harass"].add(muta.tag)
-
-    def _assign_targets_to_prongs(self):
-        """각 공격조에 타겟 할당"""
-        if not hasattr(self.bot, "enemy_structures"):
-            return
-
-        enemy_bases = list(
-            self.bot.enemy_structures.filter(
-                lambda s: s.type_id
-                in {UnitTypeId.HATCHERY, UnitTypeId.COMMANDCENTER, UnitTypeId.NEXUS}
-            )
-        )
-
-        if not enemy_bases:
-            return
-
-        # Main Army: Enemy main base
-        self.prong_targets["main_army"] = enemy_bases[0].position
-
-        # Mutalisk: Enemy mineral line
-        self.prong_targets["mutalisk_harass"] = enemy_bases[0].position
-
-        # Zergling: Enemy natural expansion
-        if len(enemy_bases) > 1:
-            self.prong_targets["zergling_runby"] = enemy_bases[1].position
+    def _assign_targets_to_prongs(self) -> bool:
+        bases = [
+            structure.position
+            for structure in getattr(self.bot, "enemy_structures", ())
+            if structure.type_id.name in GROUND_BASES
+        ]
+        if not bases:
+            return False
+        starts = getattr(self.bot, "enemy_start_locations", ())
+        if len(starts) == 1:
+            bases.sort(key=lambda pos: (pos.distance_to(starts[0]), pos))
+        else:
+            bases.sort()
+        self.prong_targets["main_army"] = bases[0]
+        self.prong_targets["mutalisk_harass"] = bases[0]
+        self.prong_targets["zergling_runby"] = bases[1] if len(bases) > 1 else None
+        return True
 
     async def _execute_multi_prong(self):
         """다방향 공격 실행"""
-        # Execute each prong
+        units_by_tag = {unit.tag: unit for unit in self.bot.units}
         for prong_name, unit_tags in self.prong_assignments.items():
             target = self.prong_targets.get(prong_name)
-            if not target:
+            if target is None:
                 continue
-
             for tag in unit_tags:
-                if not can_join_combat(self.bot, tag):
+                unit = units_by_tag.get(tag)
+                if unit is None or not can_join_combat(self.bot, tag):
                     continue
-                unit = self.bot.units.find_by_tag(tag)
-                if unit and target:  # target이 유효한지도 체크
-                    self.bot.do(unit.attack(target))
+                action = unit.attack(target)
+                if not isinstance(action, bool):
+                    self.bot.do(action)
