@@ -5,13 +5,18 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 import mpyq
+import s2protocol
+from sc2.data import Difficulty
 from difficulty_progression import REQUIRED_WINS, STAGES, WINDOW_SIZE, passes_stage
 from run_mass_test import _counts
 
 RACES = {"Terran": "Terr", "Zerg": "Zerg", "Protoss": "Prot"}
+LOBBY_RACES = {"Terran": 0, "Zerg": 1, "Protoss": 2}
 MAP = "AbyssalReefLE"
 OPENING = "pool-pressure"
 TIME_LIMIT = 1800
@@ -81,14 +86,59 @@ class Plan:
         )
 
 
+@lru_cache(maxsize=4)
+def _decoder(build):
+    # s2protocol.versions는 Python 3.12에서 제거된 imp를 사용한다.
+    # 설치된 패키지의 숫자 빌드에 해당하는 디코더만 직접 불러온다.
+    match = re.fullmatch(r"Base([0-9]{5,8})", build)
+    if not match:
+        raise ValueError("Invalid SC2 base build")
+    name = "protocol" + match[1]
+    path = Path(s2protocol.__file__).parent / "versions" / (name + ".py")
+    if not path.is_file():
+        raise ValueError(f"Unsupported SC2 base build {build}")
+    spec = spec_from_file_location(name, path)
+    decoder = module_from_spec(spec)
+    spec.loader.exec_module(decoder)
+    return decoder.decode_replay_initdata
+
+
 def replay_metadata(path):
     try:
         with path.open("rb") as stream:
-            return json.loads(
-                mpyq.MPQArchive(stream).read_file("replay.gamemetadata.json")
-            )
+            archive = mpyq.MPQArchive(stream)
+            metadata = json.loads(archive.read_file("replay.gamemetadata.json"))
+            decode = _decoder(metadata["BaseBuild"])
+            metadata["InitData"] = decode(archive.read_file("replay.initData"))[
+                "m_syncLobbyState"
+            ]
+            return metadata
     except Exception as exc:
-        raise ValueError(f"Unreadable SC2 replay at {path}") from exc
+        raise ValueError(f"Unreadable SC2 replay at {path}: {exc}") from exc
+
+
+def _verify_lobby(path, game, data):
+    try:
+        seed = data["m_userInitialData"][0]["m_randomSeed"]
+        bot, cpu = data["m_lobbyState"]["m_slots"][:2]
+        valid = (
+            bot["m_userId"] == 0
+            and bot["m_control"] == 2
+            and cpu["m_userId"] is None
+            and cpu["m_control"] == 3
+            and bot["m_teamId"] != cpu["m_teamId"]
+            and bot["m_handicap"] == cpu["m_handicap"] == 100
+            and bot["m_racePref"]["m_race"] == LOBBY_RACES["Zerg"]
+            and cpu["m_racePref"]["m_race"] == LOBBY_RACES[game["race"]]
+            and cpu["m_difficulty"] == Difficulty[game["difficulty"]].value
+            and cpu["m_aiBuild"] == 1
+        )
+    except (KeyError, TypeError, IndexError, ValueError) as exc:
+        raise ValueError(f"Missing lobby settings at {path}") from exc
+    if seed != game["random_seed"]:
+        raise ValueError(f"Wrong replay seed at {path}")
+    if not valid:
+        raise ValueError(f"Wrong lobby settings at {path}")
 
 
 def _logged_result(log, result):
@@ -104,6 +154,7 @@ def _logged_result(log, result):
 
 
 def _replay_info(path, game, metadata):
+    _verify_lobby(path, game, metadata.get("InitData"))
     players = metadata.get("Players", [])
     if Path(metadata.get("MapName", "")).name != MAP + ".SC2Map" or [
         p.get("AssignedRace") for p in players

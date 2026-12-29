@@ -102,6 +102,29 @@ def outcome(tmp_path, monkeypatch):
     metadata = {
         "MapName": "Ladder2017Season2/AbyssalReefLE.SC2Map",
         "GameVersion": "4.10.0.75689",
+        "InitData": {
+            "m_userInitialData": [{"m_randomSeed": 10000}],
+            "m_lobbyState": {
+                "m_slots": [
+                    {
+                        "m_control": 2,
+                        "m_userId": 0,
+                        "m_handicap": 100,
+                        "m_teamId": 0,
+                        "m_racePref": {"m_race": 1},
+                    },
+                    {
+                        "m_control": 3,
+                        "m_userId": None,
+                        "m_handicap": 100,
+                        "m_teamId": 1,
+                        "m_difficulty": 3,
+                        "m_racePref": {"m_race": 0},
+                        "m_aiBuild": 1,
+                    },
+                ]
+            },
+        },
         "Players": [
             {"AssignedRace": "Zerg", "Result": "Win"},
             {"AssignedRace": "Terr", "Result": "Loss"},
@@ -395,3 +418,51 @@ def test_orphan_log_alone_blocks_reroll_of_a_recorded_defeat(outcome):
     (d / "match.log").write_text("INFO: Result: LOSS\n", encoding="utf-8")
     with pytest.raises(ValueError):
         trial.read_match(plan, d.parent.parent, 1)
+
+
+def test_other_terran_victory_cannot_replace_the_assigned_replay(outcome):
+    outcome[3]["InitData"]["m_userInitialData"][0]["m_randomSeed"] = 10003
+    with pytest.raises(ValueError, match="seed"):
+        read(outcome)
+
+
+@pytest.mark.parametrize(
+    "player,field,value",
+    [
+        (1, "m_difficulty", 2),
+        (1, "m_difficulty", 4),
+        (1, "m_handicap", 75),
+        (0, "m_handicap", 125),
+        (1, "m_teamId", 0),
+        (1, "m_aiBuild", 3),
+        (1, "m_racePref", {"m_race": 2}),
+        (1, "m_control", 2),
+        (1, "m_userId", 1),
+        (0, "m_userId", 1),
+        (0, "m_control", 3),
+    ],
+)
+def test_replay_lobby_checks_actual_opponent_and_settings(
+    outcome, player, field, value
+):
+    outcome[3]["InitData"]["m_lobbyState"]["m_slots"][player][field] = value
+    with pytest.raises(ValueError):
+        read(outcome)
+
+
+def test_missing_init_data_holds_a_report(outcome):
+    del outcome[3]["InitData"]
+    with pytest.raises(ValueError):
+        read(outcome)
+
+
+def test_protocol_support_for_tested_linux_build():
+    assert callable(trial._decoder("Base75689"))
+
+
+@pytest.mark.parametrize(
+    "build", ["Base.../malformed", "Base0", "../../../foo", "Base75689.py"]
+)
+def test_rejects_unknown_builds(build):
+    with pytest.raises(ValueError):
+        trial._decoder(build)
