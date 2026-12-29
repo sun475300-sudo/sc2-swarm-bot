@@ -234,6 +234,108 @@ class TestProductionIntegration(unittest.TestCase):
         self.board = self.bot.blackboard
         self.controller = self.bot.production_controller
 
+    def _ranged_deficit(self, lings=29, hydras=0, tech=UnitTypeId.HYDRALISKDEN):
+        bot = self.bot
+        bot.time, bot.minerals, bot.vespene = 403, 54, 310
+        bot.supply_army, bot.supply_workers, bot.supply_left = 19, 41, 6
+        bot.townhalls.ready.amount = 4
+        bot.state = SimpleNamespace(score=SimpleNamespace(collection_rate_minerals=1651))
+        bot.enemy_units, bot.actions = [], []
+        self.board.build_order_complete = True
+        self.board.set("unit_ratios", {"zergling": 0.1, "hydralisk": 0.25, "roach": 0.25})
+        counts = {UnitTypeId.ZERGLING: lings, UnitTypeId.HYDRALISK: hydras}
+        bot.units = lambda kind: SimpleNamespace(amount=counts.get(kind, 0))
+        bot.structures = lambda kind: SimpleNamespace(
+            ready=SimpleNamespace(exists=kind == tech)
+        )
+        costs = {
+            UnitTypeId.ZERGLING: (50, 0),
+            UnitTypeId.ROACH: (75, 25),
+            UnitTypeId.HYDRALISK: (100, 50),
+        }
+        bot.calculate_cost = lambda kind: SimpleNamespace(
+            minerals=costs[kind][0], vespene=costs[kind][1]
+        )
+        bot.can_afford = lambda kind: (
+            bot.minerals >= costs[kind][0] and bot.vespene >= costs[kind][1]
+        )
+        return ProductionResilience(bot), Mock(tag=2)
+
+    def test_balancer_saves_for_missing_hydra_instead_of_another_ling_pair(self):
+        fallback, larva = self._ranged_deficit()
+        self.assertFalse(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_not_called()
+        self.bot.minerals = 100
+        self.assertTrue(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_called_once_with(UnitTypeId.HYDRALISK)
+
+    def test_balancer_saves_for_roach_with_only_warren_and_one_gas_payment(self):
+        fallback, larva = self._ranged_deficit(tech=UnitTypeId.ROACHWARREN)
+        self.bot.vespene = 25
+        self.assertFalse(asyncio.run(fallback._produce_army_unit(larva)))
+        self.bot.minerals = 75
+        self.assertTrue(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_called_once_with(UnitTypeId.ROACH)
+
+    def _expect_lings(self, fallback, larva):
+        self.assertTrue(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_called_once_with(UnitTypeId.ZERGLING)
+
+    def test_incomplete_opening_keeps_its_ling_order(self):
+        fallback, larva = self._ranged_deficit()
+        self.board.build_order_complete = False
+        self._expect_lings(fallback, larva)
+
+    def test_ranged_reserve_needs_a_minimum_defense(self):
+        self._expect_lings(*self._ranged_deficit(lings=8))
+
+    def test_ranged_reserve_requires_mineral_income(self):
+        fallback, larva = self._ranged_deficit()
+        self.bot.state.score.collection_rate_minerals = 0
+        self._expect_lings(fallback, larva)
+
+    def test_ranged_reserve_requires_gas(self):
+        fallback, larva = self._ranged_deficit()
+        self.bot.vespene = 49
+        self._expect_lings(fallback, larva)
+
+    def test_ranged_reserve_counts_supply_used_by_queue(self):
+        fallback, larva = self._ranged_deficit()
+        self.controller._reserved_supply = 5
+        self._expect_lings(fallback, larva)
+
+    def test_reaching_hydra_cost_does_not_double_spend_reserved_supply(self):
+        fallback, larva = self._ranged_deficit()
+        self.bot.minerals = 100
+        self.controller._reserved_supply = 5
+        self._expect_lings(fallback, larva)
+
+    def test_no_larva_order_when_queue_has_reserved_last_supply(self):
+        fallback, larva = self._ranged_deficit(lings=8)
+        self.controller._reserved_supply = self.bot.supply_left
+        self.assertFalse(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_not_called()
+
+    def test_ranged_reserve_requires_finished_tech(self):
+        self._expect_lings(*self._ranged_deficit(tech=None))
+
+    def test_ranged_reserve_respects_ling_strategy(self):
+        fallback, larva = self._ranged_deficit()
+        self.board.set("unit_ratios", {"zergling": 1.0})
+        self._expect_lings(fallback, larva)
+
+    def test_ranged_reserve_counts_hydra_eggs(self):
+        fallback, larva = self._ranged_deficit(lings=24, hydras=7)
+        self.bot.already_pending.side_effect = lambda kind: int(
+            kind == UnitTypeId.HYDRALISK
+        )
+        self._expect_lings(fallback, larva)
+
+    def test_ranged_reserve_counts_hydra_order_in_same_step(self):
+        fallback, larva = self._ranged_deficit(lings=24, hydras=7)
+        self.bot.actions.append(SimpleNamespace(ability=AbilityId.LARVATRAIN_HYDRALISK))
+        self._expect_lings(fallback, larva)
+
     def _tank_defense(self, minerals=59):
         bot = self.bot
         bot.time = 706

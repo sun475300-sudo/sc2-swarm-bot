@@ -97,7 +97,10 @@ from local_training.production import (
     can_expand_safely,
     safe_train,
 )
-from local_training.production.counter_units import should_prioritize_tank_roach
+from local_training.production.counter_units import (
+    should_prioritize_tank_roach,
+    should_save_for_ranged,
+)
 
 
 class ProductionResilience:
@@ -813,7 +816,7 @@ class ProductionResilience:
             return False
 
         if needs_defense:
-            if b.can_afford(UnitTypeId.ZERGLING) and b.supply_left >= 1:
+            if b.can_afford(UnitTypeId.ZERGLING) and free_supply >= 1:
                 return await self._safe_train(larva, UnitTypeId.ZERGLING)
             return False
 
@@ -823,51 +826,29 @@ class ProductionResilience:
             enemy_units, has_roach_warren, has_hydra_den, has_spire
         )
 
-        if counter_unit and b.can_afford(counter_unit) and b.supply_left >= 2:
+        if counter_unit and b.can_afford(counter_unit) and free_supply >= 2:
             return await self._safe_train(larva, counter_unit)
 
-        # === Calculate Zergling cap based on game phase ===
-        max_zerglings = self._get_zergling_cap(game_time, ignore_caps)
-
-        # === Late/Mid Game Priority ===
-        # Late game (10min+)
-        if game_time > 600 and has_spire:
-            # Priority: Muta > Hydra > Roach > Zergling
-            if (
-                has_hydra_den
-                and b.can_afford(UnitTypeId.HYDRALISK)
-                and b.supply_left >= 2
-            ):
+        if game_time > 300 and free_supply >= 2:
+            if has_hydra_den and b.can_afford(UnitTypeId.HYDRALISK):
                 return await self._safe_train(larva, UnitTypeId.HYDRALISK)
-
-        # Mid game (5min+)
-        if game_time > 300:
-            if (
-                has_hydra_den
-                and b.can_afford(UnitTypeId.HYDRALISK)
-                and b.supply_left >= 2
-            ):
-                return await self._safe_train(larva, UnitTypeId.HYDRALISK)
-            if (
-                has_roach_warren
-                and b.can_afford(UnitTypeId.ROACH)
-                and b.supply_left >= 2
-            ):
+            if has_roach_warren and b.can_afford(UnitTypeId.ROACH):
                 return await self._safe_train(larva, UnitTypeId.ROACH)
 
-        # Default / Early game: Zerglings
-        if (
-            (zergling_count < max_zerglings or ignore_caps)
-            and b.can_afford(UnitTypeId.ZERGLING)
-            and b.supply_left >= 1
-        ):
-            return await self._safe_train(larva, UnitTypeId.ZERGLING)
-
-        # If ignore_caps is True and we failed to build tech units, DUMP into Zerglings anyway
-        if ignore_caps and b.can_afford(UnitTypeId.ZERGLING) and b.supply_left >= 1:
-            return await self._safe_train(larva, UnitTypeId.ZERGLING)
-
-        return False
+        if free_supply < 1 or not b.can_afford(UnitTypeId.ZERGLING):
+            return False
+        if not ignore_caps:
+            if zergling_count >= self._get_zergling_cap(game_time, ignore_caps):
+                return False
+            counts = {
+                UnitTypeId.ZERGLING: zergling_count,
+                UnitTypeId.ROACH: roach_count,
+                UnitTypeId.HYDRALISK: hydra_count,
+                UnitTypeId.MUTALISK: mutalisk_count,
+            }
+            if should_save_for_ranged(b, free_supply, counts):
+                return False
+        return await self._safe_train(larva, UnitTypeId.ZERGLING)
 
     # _ensure_early_defense moved to DefenseCoordinator
 

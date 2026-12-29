@@ -58,6 +58,43 @@ def should_prioritize_tank_roach(bot, free_supply: float) -> bool:
     )
 
 
+def should_save_for_ranged(bot, free_supply: float, counts: dict) -> bool:
+    """기본 방어선이 갖춰졌을 때 부족한 원거리 유닛의 광물을 남긴다."""
+    board = getattr(bot, "blackboard", None)
+    if (
+        AbilityId is None
+        or bot.time <= 300
+        or free_supply < 2
+        or not getattr(board, "build_order_complete", False)
+        or not bot.supply_workers
+        or bot.state.score.collection_rate_minerals <= 0
+    ):
+        return False
+
+    ratios = board.get("unit_ratios")
+    if not ratios:
+        return False
+
+    total = sum(counts.values())
+    if counts[UnitTypeId.ZERGLING] <= total * ratios.get("zergling", 0):
+        return False
+
+    for kind, tech, ability in (
+        (UnitTypeId.ROACH, UnitTypeId.ROACHWARREN, AbilityId.LARVATRAIN_ROACH),
+        (UnitTypeId.HYDRALISK, UnitTypeId.HYDRALISKDEN, AbilityId.LARVATRAIN_HYDRALISK),
+    ):
+        target = total * ratios.get(kind.name.lower(), 0)
+        if counts[kind] >= target or not bot.structures(tech).ready.exists:
+            continue
+        cost = bot.calculate_cost(kind)
+        if bot.vespene < cost.vespene or bot.minerals >= cost.minerals:
+            continue
+        ordered = sum(action.ability == ability for action in bot.actions)
+        if counts[kind] + bot.already_pending(kind) + ordered < target:
+            return True
+    return False
+
+
 def get_counter_unit(
     resilience,
     enemy_units,
