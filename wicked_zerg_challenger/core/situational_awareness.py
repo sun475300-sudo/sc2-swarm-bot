@@ -144,34 +144,21 @@ class SituationalAwareness:
         return self.last_sitrep
 
     def _assess_threat_level(self) -> ThreatLevel:
-        """Determine current threat level using blackboard and game state"""
-        # Default
-        level = ThreatLevel.NONE
+        """방어 조정기의 경보를 유지하고 피격 중인 기지만 긴급으로 올린다."""
+        threat = getattr(getattr(self.bot, "blackboard", None), "threat", None)
+        reported = getattr(getattr(threat, "level", None), "name", None)
+        level = ThreatLevel.__members__.get(reported, ThreatLevel.NONE)
+        enemies = getattr(self.bot, "enemy_units", None)
+        if level == ThreatLevel.CRITICAL or not enemies:
+            return level
 
-        # Check explicit threats from Blackboard
-        if hasattr(self.bot, "blackboard") and self.bot.blackboard:
-            # If Defcon or existing threat logic is present
-            if hasattr(self.bot.blackboard, "threat"):
-                # Map existing threat to local enum if needed
-                pass
-
-        # Check for immediate danger (Attacked notifications)
-        # Note: This is simplified. Real logic would verify unit proximity.
-        # if self.bot.Client.debug_text... (Not accessible)
-
-        # Base under attack check (Simplified)
-        if hasattr(self.bot, "townhalls"):
-            for base in self.bot.townhalls:
-                if base.health_percentage < 0.9:
-                    # Is it actually under attack now?
-                    # Checking if enemies are near
-                    if hasattr(self.bot, "enemy_units") and self.bot.enemy_units:
-                        enemies_near = self.bot.enemy_units.closer_than(15, base)
-                        if enemies_near.exists:
-                            return ThreatLevel.CRITICAL
-
-        # Supply block check causing vulnerability?
-
+        for base in getattr(self.bot, "townhalls", ()):
+            # 건설 중인 부화장은 피해가 없어도 체력이 완공 시점의 90%보다 낮다.
+            if base.health_percentage >= min(0.9, base.build_progress):
+                continue
+            nearby = enemies.closer_than(15, base)
+            if any(enemy.is_visible and enemy.target_in_range(base) for enemy in nearby):
+                return ThreatLevel.CRITICAL
         return level
 
     def _assess_opportunity(self) -> OpportunityIndex:
