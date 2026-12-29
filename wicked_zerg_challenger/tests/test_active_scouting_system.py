@@ -20,13 +20,16 @@ Tests:
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 # Add parent directory to path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 try:
-    from sc2.position import Point2
+    from sc2.bot_ai import BotAI
+    from sc2.pixel_map import PixelMap
+    from sc2.position import Point2, Rect
     from scouting.advanced_scout_system_v2 import AdvancedScoutingSystemV2
 
     SCOUT_V2_AVAILABLE = True
@@ -59,6 +62,42 @@ class TestAdvancedScoutingSystemV2(unittest.TestCase):
             "scouting.advanced_scout_system_v2.UnitAuthorityManager", create=True
         ):
             self.scout = AdvancedScoutingSystemV2(self.bot)
+
+    def _detour(self, origin, target, area, walkable=True):
+        grid = SimpleNamespace(
+            size=SimpleNamespace(x=200, y=176),
+            data=bytes([int(walkable)]) * (200 * 176),
+        )
+        self.bot.game_info.pathing_grid = PixelMap(grid)
+        self.bot.game_info.playable_area = Rect(area)
+        self.bot.in_map_bounds.side_effect = lambda p: BotAI.in_map_bounds(self.bot, p)
+        self.bot.in_pathing_grid.side_effect = lambda p: BotAI.in_pathing_grid(
+            self.bot, p
+        )
+        self.bot.enemy_structures = []
+        unit = SimpleNamespace(position=Point2(origin))
+        return self.scout._find_safe_detour(unit, Point2(target))
+
+    def test_detour_skips_negative_row_and_keeps_checking_directions(self):
+        point = self._detour((50, 4.5), (100, 4.5), (0, 0, 200, 176))
+        self.assertEqual(point, Point2((55, 4.5)))
+        self.assertEqual(self.bot.in_pathing_grid.call_count, 7)
+
+    def test_detour_skips_right_and_top_map_edges(self):
+        point = self._detour((199, 175), (100, 100), (0, 0, 200, 176))
+        self.assertTrue(self.bot.in_map_bounds(point))
+        self.assertLess(point.x, 199)
+        self.assertLess(point.y, 175)
+
+    def test_detour_excludes_unplayable_border_inside_pixel_map(self):
+        point = self._detour((12, 30), (0, 30), (10, 10, 180, 156))
+        self.assertTrue(self.bot.in_map_bounds(point))
+        for call in self.bot.in_pathing_grid.call_args_list:
+            self.assertTrue(self.bot.in_map_bounds(call.args[0]))
+
+    def test_detour_returns_none_when_in_bounds_cells_are_blocked(self):
+        point = self._detour((1, 1), (90, 90), (0, 0, 200, 176), walkable=False)
+        self.assertIsNone(point)
 
     def test_initialization(self):
         """Test system initializes with correct defaults"""

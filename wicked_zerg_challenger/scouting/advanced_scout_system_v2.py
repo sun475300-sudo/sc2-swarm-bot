@@ -667,7 +667,8 @@ class AdvancedScoutingSystemV2:
             rad = math.radians(angle)
             check_pos = unit.position.offset((5 * math.cos(rad), 5 * math.sin(rad)))
 
-            # 맵 밖이면 패스
+            if not self.bot.in_map_bounds(check_pos.rounded):
+                continue
             if not self.bot.in_pathing_grid(check_pos):
                 continue
 
