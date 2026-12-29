@@ -5,6 +5,7 @@ import asyncio
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -109,6 +110,59 @@ class FakeBot:
 
     def do(self, action):
         self.actions.append(action)
+
+
+class TestOffensiveOrderCadence(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot = FakeBot()
+        self.bot.state = SimpleNamespace(game_loop=1344)
+        self.manager = CombatManager(self.bot)
+        self.manager._last_rally_update = self.bot.time
+        self.manager._rally_point = Point2((60, 60))
+        self.manager._find_multiple_attack_targets = (
+            lambda: self.bot.enemy_start_locations
+        )
+        self.army = [
+            FakeUnit(tag, UnitTypeId.ROACH, Point2((60, 60)), True)
+            for tag in range(40, 44)
+        ]
+
+    async def step(self, iteration, elapsed_loops):
+        self.bot.state.game_loop = 1344 + elapsed_loops
+        self.bot.time = self.bot.state.game_loop / 22.4
+        self.bot.actions.clear()
+        await self.manager._offensive_attack(self.army, iteration)
+        return [action[0] for action in self.bot.actions]
+
+    async def test_attack_can_start_between_frame_multiples(self):
+        for iteration in (5, 15, 25, 35):
+            self.assertFalse(self.manager._should_skip_combat_frame(iteration))
+            self.assertEqual(await self.step(iteration, iteration), ["attack"] * 4)
+
+    async def test_rally_repeats_after_twenty_two_game_loops(self):
+        self.army = self.army[:1]
+        self.army[0].position = Point2((20, 20))
+        self.army[0].is_idle = True
+        self.assertEqual(await self.step(5, 0), ["move"])
+        self.assertEqual(await self.step(15, 10), [])
+        self.assertEqual(await self.step(25, 20), [])
+        self.assertEqual(await self.step(35, 30), ["move"])
+
+    async def test_attack_cooldown_uses_game_loops_and_resets_between_matches(self):
+        self.assertEqual(await self.step(10, 0), ["attack"] * 4)
+        self.assertEqual(await self.step(11, 4), [])
+        self.assertEqual(await self.step(12, 8), [])
+        self.assertEqual(await self.step(13, 12), ["attack"] * 4)
+        self.manager.reset()
+        self.assertEqual(await self.step(5, 0), ["attack"] * 4)
+
+    async def test_rally_does_not_delay_attack_once_army_arrives(self):
+        self.army[0].position = Point2((20, 20))
+        self.army[1].position = Point2((20, 20))
+        self.assertEqual(await self.step(5, 0), ["move", "move"])
+        for unit in self.army:
+            unit.position = self.manager._rally_point
+        self.assertEqual(await self.step(10, 5), ["attack"] * 4)
 
 
 class TestWorkerHarassmentDefense(unittest.TestCase):

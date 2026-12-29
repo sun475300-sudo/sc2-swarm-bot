@@ -5,6 +5,8 @@ Rally Point Calculator Module
 병력 집결지 계산 및 관리를 담당하는 모듈
 """
 
+from utils.game_constants import GameFrequencies
+
 
 def calculate_rally_point(manager):
     """
@@ -114,10 +116,12 @@ async def gather_at_rally_point(manager, army_units, iteration: int):
         army_units: 아군 유닛 리스트
         iteration: 현재 반복 횟수
     """
-    if not manager._rally_point:
+    if not manager._rally_point or not army_units:
         return
 
-    if iteration % 22 != 0:  # Only update every ~1 second
+    if not manager._start_order_cooldown(
+        "rally", iteration, GameFrequencies.EVERY_SECOND
+    ):
         return
 
     for unit in army_units:

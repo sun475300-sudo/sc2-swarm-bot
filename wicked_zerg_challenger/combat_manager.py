@@ -1809,6 +1809,14 @@ class CombatManager:
         for roach in roaches:
             self.bot.do(roach.attack(target))
 
+    def _start_order_cooldown(self, order: str, iteration: int, interval: int) -> bool:
+        # 전투 판단이 특정 프레임을 건너뛰어도 다음 호출에서 명령할 수 있어야 한다.
+        game_loop = getattr(getattr(self.bot, "state", None), "game_loop", iteration)
+        if game_loop < self._task_cooldowns.get(order, 0):
+            return False
+        self._task_cooldowns[order] = game_loop + interval
+        return True
+
     async def _offensive_attack(self, army_units, iteration: int):
         """
         선제 공격 로직 - 적 유닛이 보이지 않을 때 적 기지 공격
@@ -1956,7 +1964,7 @@ class CombatManager:
                     await self._gather_at_rally_point(army_units, iteration)
                     return
 
-            if iteration % 10 != 0:
+            if not self._start_order_cooldown("main_attack", iteration, 10):
                 return
 
             if iteration % 100 == 0:
