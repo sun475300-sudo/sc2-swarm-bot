@@ -520,31 +520,26 @@ class ProductionResilience:
             if b.iteration % 100 == 0:
                 logger.error(f"fix_production_bottleneck emergency error: {e}")
 
+    def _has_larva_budget(self) -> bool:
+        """일벌과 저글링 한 쌍은 광물 50, 보급이 막히면 대군주에 100이 필요하다."""
+        return self.bot.minerals >= (100 if self.bot.supply_left < 1 else 50)
+
+    def _available_larvae(self, larvae):
+        issued = getattr(self.bot, "unit_tags_received_action", ())
+        for larva in larvae:
+            if not self._has_larva_budget():
+                break
+            if getattr(larva, "is_ready", False) and larva.tag not in issued:
+                yield larva
+
     async def _balanced_production(self, larvae) -> None:
-        """
-        Use Economy-Combat Balancer to decide between drones and army units
-        """
+        """Use the economy-combat balance to allocate remaining larvae."""
         b = self.bot
-        if not self.balancer:
+        if not self.balancer or not larvae.exists:
             return
-
-        larvae_list = list(larvae) if larvae.exists else []
-        if not larvae_list:
+        if not self._has_larva_budget():
+            self._economy_drone_requested = False
             return
-
-        # * EXPANSION RESERVE: 2기지 이하 + 150초 이후면 확장 비용 예약 *
-        # FIX: Never block army production. Only suppress drone production when
-        # saving for expansion. After 300s, stop suppressing entirely.
-        bases = b.townhalls.amount if hasattr(b, "townhalls") else 1
-        pending_hatch = (
-            b.already_pending(UnitTypeId.HATCHERY)
-            if hasattr(b, "already_pending")
-            else 0
-        )
-        game_time = getattr(b, "time", 0)
-        expansion_reserve_active = self._should_reserve_third_base_minerals()
-        # NOTE: We do NOT return here. Army production continues below.
-        # expansion_reserve_active is used below to suppress drone production only.
 
         # RESOURCE FLUSH MODE: When minerals >= 1000, produce units based on available tech
         # IMPROVED: Prioritize tech units over Zerglings to balance composition
@@ -555,10 +550,7 @@ class ProductionResilience:
             )
             max_zerglings = 40  # Cap for resource flush mode
 
-            for larva in larvae_list:
-                if not hasattr(larva, "is_ready") or not larva.is_ready:
-                    continue
-
+            for larva in self._available_larvae(larvae):
                 if b.supply_left < 1:
                     if b.can_afford(UnitTypeId.OVERLORD):
                         if await self._safe_train(larva, UnitTypeId.OVERLORD):
@@ -608,50 +600,17 @@ class ProductionResilience:
         drones_produced = 0
         army_produced = 0
 
-        # Process each larva based on balance ratio
-        for larva in larvae_list:
-            if not hasattr(larva, "is_ready") or not larva.is_ready:
-                continue
-
-            # Check supply first
+        game_time = getattr(b, "time", 0)
+        expansion_reserve_active = self._should_reserve_third_base_minerals()
+        min_defense_met = self._check_min_defense_met(game_time)
+        for larva in self._available_larvae(larvae):
             if b.supply_left < 1:
                 if b.can_afford(UnitTypeId.OVERLORD):
                     if await self._safe_train(larva, UnitTypeId.OVERLORD):
-                        logger.info(f"Produced Overlord for supply")
-                    break
+                        logger.info("Produced Overlord for supply")
+                        break
                 continue
 
-            # === CHECK MINIMUM DEFENSE FIRST ===
-            # Always prioritize army if minimum defense not met
-            game_time = getattr(b, "time", 0)
-            zergling_count = (
-                b.units(UnitTypeId.ZERGLING).amount if hasattr(b, "units") else 0
-            )
-            roach_count = b.units(UnitTypeId.ROACH).amount if hasattr(b, "units") else 0
-            hydra_count = (
-                b.units(UnitTypeId.HYDRALISK).amount if hasattr(b, "units") else 0
-            )
-            mutalisk_count = (
-                b.units(UnitTypeId.MUTALISK).amount if hasattr(b, "units") else 0
-            )
-            total_army_supply = (
-                (zergling_count * 0.5)
-                + (roach_count * 2)
-                + (hydra_count * 2)
-                + (mutalisk_count * 2)
-            )
-
-            min_defense_met = True
-            if game_time >= 120 and game_time < 240:
-                min_defense_met = zergling_count >= 6
-            elif game_time >= 240 and game_time < 360:
-                min_defense_met = (
-                    zergling_count >= 8 or roach_count >= 4 or total_army_supply >= 8
-                )
-            elif game_time >= 360:
-                min_defense_met = total_army_supply >= 10
-
-            # If minimum defense NOT met, skip droning - prioritize army
             if not min_defense_met:
                 unit_produced = await self._produce_army_unit(larva)
                 if unit_produced:
@@ -659,7 +618,7 @@ class ProductionResilience:
                 continue
 
             if expansion_reserve_active:
-                continue
+                break
 
             # Decide: drone or army?
             # * EconomyManager 요청 반영 (이중 생산 방지: 여기서만 실행)

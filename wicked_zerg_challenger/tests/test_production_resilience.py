@@ -26,6 +26,108 @@ sys.path.insert(
 from local_training.production_resilience import ProductionResilience
 from sc2.ids.unit_typeid import UnitTypeId
 from sc2.position import Point2
+from sc2.units import Units
+
+
+class TestLarvaBudget(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot = SimpleNamespace(
+            minerals=50,
+            supply_left=8,
+            time=165.0,
+            iteration=11,
+            townhalls=SimpleNamespace(amount=3),
+            units=Mock(return_value=SimpleNamespace(amount=0)),
+            already_pending=Mock(return_value=0),
+            unit_tags_received_action=set(),
+        )
+        self.larvae = Units(
+            [SimpleNamespace(is_ready=True, tag=tag) for tag in range(1, 10)],
+            self.bot,
+        )
+        self.production = ProductionResilience(self.bot)
+        self.production.balancer = Mock()
+        self.production.balancer.get_drone_target.return_value = 36
+        self.production.strategy_manager = None
+        self.production._produce_army_unit = AsyncMock(side_effect=self.spend)
+        self.production._safe_train = AsyncMock(return_value=True)
+
+    async def spend(self, larva, ignore_caps=False):
+        self.bot.minerals -= 50
+        return True
+
+    async def test_low_minerals_skip_army_and_economy_queries(self):
+        self.bot.minerals = 49
+        self.production._economy_drone_requested = True
+        await self.production._balanced_production(self.larvae)
+        self.bot.units.assert_not_called()
+        self.production._produce_army_unit.assert_not_awaited()
+        self.production.balancer.get_drone_target.assert_not_called()
+        self.assertFalse(self.production._economy_drone_requested)
+
+    async def test_exactly_one_egg_exhausts_the_budget(self):
+        await self.production._balanced_production(self.larvae)
+        self.production._produce_army_unit.assert_awaited_once_with(self.larvae[0])
+        self.assertEqual(self.bot.minerals, 0)
+
+    async def test_busy_and_unready_larvae_do_not_take_the_last_egg(self):
+        self.bot.unit_tags_received_action.add(1)
+        self.larvae[1].is_ready = False
+        await self.production._balanced_production(self.larvae)
+        self.production._produce_army_unit.assert_awaited_once_with(self.larvae[2])
+
+    async def test_failed_order_leaves_funds_for_the_next_larva(self):
+        async def try_spend(larva):
+            if larva.tag == 1:
+                return False
+            return await self.spend(larva)
+
+        produce = self.production._produce_army_unit
+        produce.side_effect = try_spend
+        await self.production._balanced_production(self.larvae)
+        self.assertEqual([c.args[0].tag for c in produce.await_args_list], [1, 2])
+        self.assertEqual(self.bot.minerals, 0)
+
+    async def test_supply_blocked_waits_for_full_overlord_cost(self):
+        self.bot.minerals = 99
+        self.bot.supply_left = 0
+        self.bot.can_afford = Mock(return_value=False)
+        await self.production._balanced_production(self.larvae)
+        self.bot.units.assert_not_called()
+        self.production._safe_train.assert_not_awaited()
+
+    async def test_failed_overlord_does_not_end_production_with_funds_left(self):
+        self.bot.supply_left = 0
+        self.bot.minerals = 100
+        self.bot.can_afford = Mock(return_value=True)
+        train = self.production._safe_train
+        train.side_effect = [False, True]
+        await self.production._balanced_production(self.larvae)
+        self.assertEqual([c.args[0].tag for c in train.await_args_list], [1, 2])
+
+    async def test_flush_stops_if_the_budget_is_spent(self):
+        self.bot.minerals = 1000
+        self.bot.unit_tags_received_action.add(1)
+
+        async def flush(larva, ignore_caps):
+            self.bot.minerals = 0
+            return True
+
+        produce = self.production._produce_army_unit
+        produce.side_effect = flush
+        await self.production._balanced_production(self.larvae)
+        produce.assert_awaited_once_with(self.larvae[1], ignore_caps=True)
+
+    async def test_first_free_larva_can_make_an_overlord_at_exact_cost(self):
+        self.bot.supply_left = 0
+        self.bot.minerals = 100
+        self.bot.unit_tags_received_action.add(1)
+        self.bot.can_afford = Mock(return_value=True)
+        await self.production._balanced_production(self.larvae)
+        self.production._safe_train.assert_awaited_once_with(
+            self.larvae[1], UnitTypeId.OVERLORD
+        )
+        self.production._produce_army_unit.assert_not_awaited()
 
 
 class TestProductionResilience(unittest.IsolatedAsyncioTestCase):
