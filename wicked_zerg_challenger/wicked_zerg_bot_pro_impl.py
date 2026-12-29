@@ -55,11 +55,16 @@ class WickedZergBotProImpl(BotAI):
         game_count: int = 0,
         learning_rate: Optional[float] = None,
         show_debug_overlay: bool = True,
+        opening: str = "standard",
     ):
         """Initialize WickedZergBotPro."""
         super().__init__()
         self.train_mode = train_mode
         self.show_debug_overlay = show_debug_overlay
+        if opening not in {"standard", "pool-pressure"}:
+            raise ValueError(f"Unknown opening: {opening}")
+        self.opening = opening
+        self.pool_pressure = None
         self.atlas_opening = None
         self.instance_id = instance_id
         self.personality_type = (
@@ -331,7 +336,12 @@ class WickedZergBotProImpl(BotAI):
             self.logger.info(f"[SITUATIONAL_AWARENESS] Initialization failed: {e}")
             traceback.print_exc()
 
-        if (
+        if self.opening == "pool-pressure" and self.enemy_start_locations:
+            from strategy.pool_pressure import PoolPressure
+
+            self.pool_pressure = PoolPressure(self)
+            self.client.game_step = self.pool_pressure.STEP
+        elif (
             GameConfig.USE_ATLAS_OPENING
             and not self.train_mode
             and self.production_controller
@@ -437,6 +447,10 @@ class WickedZergBotProImpl(BotAI):
 
         # Store iteration as attribute for other modules to access
         self.iteration = iteration
+        if self.pool_pressure is not None:
+            if await self.pool_pressure.on_step():
+                return
+            self.pool_pressure = None
 
         # * Feature 86: Cache our unit tags for unit lost tracking *
         if iteration % 22 == 0:
@@ -1299,6 +1313,7 @@ class WickedZergBotProImpl(BotAI):
         self._known_unit_tags = {}
         self._tracked_structure_tags.clear()
         self.atlas_opening = None
+        self.pool_pressure = None
         self.blackboard.clear_production_requests()
 
         # DataCacheManager 초기화

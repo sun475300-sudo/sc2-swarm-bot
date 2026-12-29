@@ -1,0 +1,175 @@
+"""Early pool pressure uses only current game observations."""
+
+import sys
+from pathlib import Path
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from sc2.data import Race
+from sc2.ids.unit_typeid import UnitTypeId as Unit
+from sc2.position import Point2
+from sc2.units import Units
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from strategy.pool_pressure import PoolPressure
+
+
+def piece(tag, kind, x=5):
+    position = Point2((x, 5))
+    unit = Mock(
+        tag=tag,
+        type_id=kind,
+        position=position,
+        position_tuple=position,
+        is_idle=True,
+        is_ready=True,
+        is_flying=False,
+        is_attacking=False,
+        energy=0,
+    )
+    unit.train.return_value = True
+    unit.distance_to.side_effect = lambda p: position.distance_to(
+        getattr(p, "position", p)
+    )
+    return unit
+
+
+@pytest.fixture
+def bot():
+    b = SimpleNamespace(
+        enemy_race=Race.Terran,
+        enemy_start_locations=[Point2((100, 5))],
+        game_info=SimpleNamespace(map_center=Point2((50, 5))),
+        time=60,
+        minerals=200,
+        supply_workers=12,
+        supply_left=7,
+        supply_cap=22,
+        unit_tags_received_action=set(),
+        already_pending=Mock(return_value=0),
+        can_afford=Mock(return_value=True),
+        build=AsyncMock(return_value=True),
+        expand_now=AsyncMock(),
+        is_visible=Mock(return_value=False),
+        expansion_locations_list=[Point2((24, 4)), Point2((76, 4))],
+    )
+    b._distance_units_to_pos = lambda units, pos: (u.distance_to(pos) for u in units)
+    b.workers = Units([piece(i, Unit.DRONE, i) for i in range(12)], b)
+    b.units = Units(b.workers, b)
+    b.townhalls = Units([piece(20, Unit.HATCHERY)], b)
+    b.larva = Units([piece(i, Unit.LARVA) for i in range(21, 25)], b)
+    b.structures = Units([piece(30, Unit.SPAWNINGPOOL)], b)
+    b.enemy_structures = Units([], b)
+    b.mineral_field = Units([], b)
+    return b
+
+
+@pytest.mark.asyncio
+async def test_first_pool_reserves_minerals_and_is_not_reordered(bot):
+    bot.structures.clear()
+    pressure = PoolPressure(bot)
+    bot.minerals = 50
+    bot.can_afford.return_value = False
+    await pressure.on_step()
+    bot.build.assert_not_awaited()
+    bot.can_afford.return_value = True
+    bot.minerals = 200
+    await pressure.on_step()
+    assert bot.build.await_args.args == (Unit.SPAWNINGPOOL,)
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.SPAWNINGPOOL)
+    await pressure.on_step()
+    bot.build.assert_awaited_once()
+    assert all(not u.train.called for u in bot.larva)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "race, count", [(Race.Terran, 7), (Race.Zerg, 0), (Race.Protoss, 0)]
+)
+async def test_only_terran_gets_a_limited_escort(bot, race, count):
+    bot.enemy_race = race
+    pressure = PoolPressure(bot)
+    await pressure.on_step()
+    escorts = [w for w in bot.workers if w.attack.called]
+    assert len(escorts) == count
+    bot.workers = bot.workers.filter(lambda w: w not in escorts)
+    await pressure.on_step()
+    assert not any(w.attack.called for w in bot.workers)
+
+
+@pytest.mark.asyncio
+async def test_escort_keeps_miners_and_never_takes_a_busy_worker(bot):
+    bot.workers = Units(bot.workers[:7], bot)
+    bot.unit_tags_received_action.add(6)
+    pressure = PoolPressure(bot)
+    await pressure.on_step()
+    assert sum(w.attack.called for w in bot.workers) == 2
+    bot.workers[-1].attack.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_first_lings_wait_for_six_and_continue_after_casualties(bot):
+    squad = [piece(tag, Unit.ZERGLING) for tag in range(40, 46)]
+    bot.units.extend(squad[:5])
+    pressure = PoolPressure(bot)
+    await pressure.on_step()
+    assert not any(u.attack.called for u in squad)
+    bot.units.append(squad[5])
+    await pressure.on_step()
+    assert all(u.attack.called for u in squad)
+    bot.units.remove(squad[5])
+    squad[0].attack.reset_mock()
+    await pressure.on_step()
+    squad[0].attack.assert_called_once_with(bot.enemy_start_locations[0])
+
+
+@pytest.mark.asyncio
+async def test_commands_are_not_repeated_or_assigned_to_flying_buildings(bot):
+    bot.time = 140
+    ling = piece(51, Unit.ZERGLING)
+    ling.is_attacking = True
+    ling.order_target = bot.enemy_start_locations[0]
+    bot.units.append(ling)
+    floating = piece(52, Unit.BARRACKSFLYING, 90)
+    floating.is_flying = True
+    bot.enemy_structures.append(floating)
+    await PoolPressure(bot).on_step()
+    ling.attack.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_single_supply_slot_and_pending_overlord_are_respected(bot):
+    bot.supply_left = 1
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.OVERLORD)
+    bot.unit_tags_received_action.add(bot.larva[0].tag)
+    await PoolPressure(bot).on_step()
+    assert sum(u.train.call_count for u in bot.larva) == 1
+    bot.larva[1].train.assert_called_once_with(Unit.ZERGLING)
+
+
+@pytest.mark.asyncio
+async def test_one_overlord_is_ordered_when_supply_blocked(bot):
+    bot.supply_left = 0
+    await PoolPressure(bot).on_step()
+    assert sum(u.train.call_count for u in bot.larva) == 1
+    bot.larva[0].train.assert_called_once_with(Unit.OVERLORD)
+
+
+@pytest.mark.asyncio
+async def test_cleared_start_leads_to_searching_an_unseen_expansion(bot):
+    bot.time = 250
+    bot.is_visible.side_effect = lambda pos: pos == bot.enemy_start_locations[0]
+    ling = piece(52, Unit.ZERGLING)
+    bot.units.append(ling)
+    await PoolPressure(bot).on_step()
+    ling.attack.assert_called_once_with(Point2((76, 4)))
+
+
+@pytest.mark.asyncio
+async def test_pressure_hands_control_back_after_opening(bot):
+    bot.time = 540
+    assert await PoolPressure(bot).on_step() is False
+    assert all(not u.train.called for u in bot.larva)

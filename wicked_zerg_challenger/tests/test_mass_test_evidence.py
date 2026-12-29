@@ -269,3 +269,12 @@ def test_top_engine_difficulties_are_selectable(name):
 
     args = runner.parse_args(["--difficulty", name, "--games", "1"])
     assert {item[2] for item in runner.build_test_cases(args)} == {Difficulty[name]}
+
+
+def test_explicit_opening_is_used_by_the_bot_and_reported(game_engine, tmp_path):
+    output = tmp_path / "pressure.json"
+    assert runner.main(command(output, "--opening", "pool-pressure")) == 0
+    assert game_engine[0][1][0][1]["opening"] == "pool-pressure"
+    report = json.loads(output.read_text())
+    assert report["settings"]["opening"] == "pool-pressure"
+    assert report["games"][0]["opening"] == "pool-pressure"

@@ -131,6 +131,12 @@ def parse_args(argv=None):
         help="Filter to one opponent race",
     )
     parser.add_argument(
+        "--opening",
+        choices=["standard", "pool-pressure"],
+        default="standard",
+        help="Opening strategy for the Zerg bot",
+    )
+    parser.add_argument(
         "--difficulty",
         choices=sorted(DIFFICULTY_BY_NAME),
         help="Filter to one AI difficulty",
@@ -246,6 +252,7 @@ def run_single_test(
     random_seed=0,
     game_time_limit=1800,
     replay_path=None,
+    opening="standard",
 ):
     """Run a real match; retain failures and ties separately from defeats."""
     record = {
@@ -253,6 +260,7 @@ def run_single_test(
         "race": race.name,
         "difficulty": diff_name,
         "random_seed": random_seed,
+        "opening": opening,
         "game_time_limit": game_time_limit,
         "replay_path": str(replay_path) if replay_path else None,
     }
@@ -272,9 +280,10 @@ def run_single_test(
         if map_instance is None:
             raise FileNotFoundError(f"Map {map_name!r} not found")
         # 항복 뒤 burnysc2가 이전 프레임의 디버그 표시를 지우려 하면 경기 결과가 유실된다.
-        bot = Bot(
-            Race.Zerg, WickedZergBotProImpl(train_mode=False, show_debug_overlay=False)
-        )
+        options = {"train_mode": False, "show_debug_overlay": False}
+        if opening != "standard":
+            options["opening"] = opening
+        bot = Bot(Race.Zerg, WickedZergBotProImpl(**options))
         if replay_path:
             Path(replay_path).parent.mkdir(parents=True, exist_ok=True)
         result = run_game(
@@ -396,6 +405,7 @@ def main(argv=None):
             random_seed=(args.seed + index - 1) % (2**32),
             game_time_limit=args.max_game_time,
             replay_path=replay_path,
+            opening=args.opening,
         )
         results.append(result)
         counts = _counts(results)
@@ -429,6 +439,7 @@ def main(argv=None):
         "gpu": torch.cuda.get_device_name(0) if GPU_AVAILABLE else "CPU",
         "settings": {
             "opponent": args.opponent,
+            "opening": args.opening,
             "difficulty": args.difficulty,
             "maps": list(dict.fromkeys(case[0] for case in test_cases)),
             "games_per_matchup": args.games,
