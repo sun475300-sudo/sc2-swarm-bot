@@ -1,11 +1,14 @@
 # Swarm Control 문서 안내
 
-처음 실행한다면 [설치와 자동 테스트](../README.md#시작하기)부터 진행하세요. 아래 명령은 가상 환경을 활성화한 뒤 저장소 최상위 폴더에서 실행합니다.
+처음 실행한다면 [설치와 자동 테스트](../README.md#시작하기)부터 진행하세요.
+아래 명령은 가상 환경을 활성화한 뒤 저장소 최상위 폴더에서 실행합니다.
 
 | 할 일 | 문서와 파일 |
 | --- | --- |
 | 내장 AI와 대전하기 | [엔진과 맵 준비](#엔진과-맵-준비) · [한 경기 실행](#한-경기-실행) · [여러 경기 실행](#여러-경기-실행과-승률-판정) |
-| 결과 해석하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [일꾼 대피와 전차 피해](reports/2026-12-29-workers.md) · [자동 검증 결과](../data/reports/readiness.json) |
+| 승패와 승률 확인하기 | [결과 JSON 읽기](#결과-json-읽기) · [최근 테란전 원자료](../data/reports/medium-terran.json) |
+| 테란전 비교하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [일꾼 대피와 전차 피해](reports/2026-12-29-workers.md) |
+| 자동 테스트 결과 확인하기 | [검사 대상과 결과](../data/reports/readiness.json) · [README 상태표](../README.md#현재-상태) |
 | 초반 운영 살펴보기 | [Atlas 관찰 기준](ATLAS.md) · [경기별 측정값](atlas-observations.csv) · [오프닝 코드](../wicked_zerg_challenger/strategy/atlas_opening.py) |
 | 대회용 ZIP 만들기 | [패키지 구성과 검증](#대회용-패키지) · [포함 파일 목록](../arena_sources.txt) |
 | 개발 이어가기 | [로드맵](../ROADMAP.md) · [개발 인수인계](handover-claude-code.md) · [브랜치와 보관 기록](BRANCH_POLICY.md) |
@@ -40,24 +43,36 @@ python -c "from sc2.paths import Paths; from sc2 import maps; print(Paths.EXECUT
 
 ## 한 경기 실행
 
-[단일 경기 실행기](../wicked_zerg_challenger/run_single_game.py)는 기본 제한 시간이 게임 속 420초입니다. 다음 예시는 1,800초까지 허용합니다.
+**터미널에서 결과만 확인할 때**는 [단일 경기 실행기](../wicked_zerg_challenger/run_single_game.py)를 사용합니다.
+기본 제한 시간은 게임 시간으로 420초입니다.
+아래 예시는 쉬움(Easy) 난이도 테란전을 최대 1,800초까지 진행합니다.
 
 ```bash
 python wicked_zerg_challenger/run_single_game.py --map AbyssalReefLE --enemy-race Terran --difficulty Easy --time-limit 1800
 ```
 
-결과 JSON과 리플레이도 필요하다면 [README의 한 경기 명령](../README.md#실제-경기-검증)을 사용하세요.
+**결과 JSON과 리플레이를 함께 저장할 때**는 [README의 한 경기 명령](../README.md#실제-경기-검증)을 사용하세요.
+[여러 경기 실행기](../wicked_zerg_challenger/run_mass_test.py)로 보통(Medium) 난이도 테란전 한 경기를 치릅니다.
 
 ## 여러 경기 실행과 승률 판정
 
-먼저 중간 난이도 테란 AI를 상대할 10경기의 순서를 확인합니다.
-`--dry-run`은 게임을 실행하거나 결과를 저장하지 않습니다.
+**테란전 10경기에서 승률 90% 이상인지 확인하기**
+
+먼저 `--dry-run`으로 대전 순서와 맵 이름을 확인합니다.
+이 단계에서는 게임을 실행하거나 결과를 저장하지 않습니다.
 
 ```bash
 python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --games 10 --min-win-rate 90 --output test_results/medium-terran.json --dry-run
 ```
 
-실제 측정 시 `--dry-run`을 뺍니다. 이 예시의 통과 기준은 10경기 중 9승 이상입니다. [로드맵](../ROADMAP.md)의 종족별 30경기를 한 번에 실행하려면 아래처럼 `--opponent`를 생략합니다. 총 90경기를 실행하므로 먼저 한 경기로 환경을 확인하세요.
+실제 측정 시 `--dry-run`을 뺍니다.
+10경기를 모두 오류 없이 마치고 9승 이상을 거두면 통과합니다.
+
+**종족별로 30경기씩 기록하기**
+
+[로드맵](../ROADMAP.md)의 종족별 30경기를 한 번에 실행하려면 `--opponent`를 생략합니다.
+총 90경기를 실행하므로 먼저 한 경기로 환경을 확인하세요.
+이 예시는 승률을 기록하되 합격 기준은 적용하지 않습니다.
 
 ```bash
 python wicked_zerg_challenger/run_mass_test.py --difficulty Medium --games 30 --output test_results/medium-all.json --replay-dir test_results/medium-all
@@ -66,17 +81,32 @@ python wicked_zerg_challenger/run_mass_test.py --difficulty Medium --games 30 --
 | 옵션 | 동작 |
 | --- | --- |
 | `--opponent` | `Terran`, `Protoss`, `Zerg` 중 하나를 선택합니다. 생략하면 세 종족을 모두 상대합니다. |
-| `--games` | 선택한 종족과 난이도의 **각 조합**에 적용할 경기 수입니다. |
+| `--difficulty` | 난이도를 하나 지정합니다. 생략하면 `VeryEasy`, `Easy`, `Medium`, `MediumHard` 네 난이도로 진행합니다. |
+| `--games` | 종족과 난이도의 **각 조합**에 적용할 경기 수입니다. 생략하면 조합별로 맵마다 한 경기씩 치릅니다. |
 | `--maps` | 쉼표로 나열한 맵을 순서대로 돌아가며 사용합니다. |
 | `--seed` | 첫 경기의 난수 시드입니다. 기본값은 0이며 경기마다 1씩 늘어납니다. |
-| `--max-game-time` | 한 경기의 게임 속 제한 시간입니다. 기본값은 1,800초입니다. |
+| `--max-game-time` | 한 경기의 제한 시간입니다. 기본값은 게임 시간으로 1,800초입니다. |
 | `--min-win-rate` | 전체 완료 경기의 승률 하한입니다. 0~100 사이의 값을 지정합니다. |
+| `--output` | 결과 JSON의 저장 경로입니다. 같은 이름의 파일이 있으면 덮어씁니다. |
 | `--replay-dir` | `game_0001.SC2Replay`부터 저장합니다. 이전 기록을 보존하려면 실행마다 새 폴더를 지정하세요. |
 
-- 승률은 승수를 승·패·무의 합으로 나눠 계산합니다. 실행 오류가 발생하면 해당 실행은 검증을 통과하지 못합니다.
-- `games`에는 개별 승패가, `by_race`에는 종족별 집계가 있습니다. `--min-win-rate`는 전체 집계에 적용됩니다. 종족마다 기준을 적용하려면 `--opponent`로 나누어 실행하세요.
-- 최소 승률을 지정하지 않으면 전패해도 경기를 모두 정상 완료한 경우 `status`가 `passed`입니다. [실제 사례](reports/2026-12-29-terran.md)를 참고하세요.
-- `test_results/`는 Git 추적에서 제외합니다. 공개할 요약은 [검증 결과 관리](handover-claude-code.md#검증-결과-관리) 절차로 검토합니다.
+### 결과 JSON 읽기
+
+| 확인할 내용 | 필드 | 해석 |
+| --- | --- | --- |
+| 개별 경기 | `games[].result` | `WIN`은 승리, `LOSS`는 패배, `TIE`는 무승부, `error`는 실행 오류입니다. |
+| 완료 경기와 오류 | `completed_games`, `errors` | 승·패·무를 합산해 완료 경기 수를 구합니다. 실행 오류는 따로 셉니다. |
+| 승률 | `win_rate` | 승수를 완료 경기 수로 나눈 백분율입니다. 완료 경기가 없으면 `null`입니다. |
+| 조건별 결과 | `by_race`, `by_difficulty` | 종족별 집계와 난이도별 집계를 각각 확인합니다. |
+| 실행 판정 | `status` | 모든 경기를 오류 없이 마치고 지정한 승률 하한을 충족하면 `passed`입니다. |
+
+최소 승률을 지정하지 않으면 전패해도 모든 경기를 정상적으로 마쳤을 때 `passed`가 됩니다.
+[테란전 보고서](reports/2026-12-29-terran.md)에서 이 경우를 확인할 수 있습니다.
+`--min-win-rate`는 전체 승률에 적용됩니다.
+종족별로 판정하려면 `--opponent`로 종족을 하나씩 지정해 따로 실행하세요.
+
+`test_results/`는 Git 추적에서 제외합니다.
+공개할 요약은 [검증 결과 관리](handover-claude-code.md#검증-결과-관리) 절차로 검토합니다.
 
 ## 대회용 패키지
 
