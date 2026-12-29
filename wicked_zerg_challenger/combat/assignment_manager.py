@@ -5,6 +5,43 @@ Unit Assignment Manager Module
 유닛 할당 및 태스크 관리를 담당하는 모듈
 """
 
+try:
+    from sc2.ids.unit_typeid import UnitTypeId
+except ImportError:
+    UnitTypeId = None
+
+
+UNIT_SUPPLY = (
+    {
+        UnitTypeId.ZERGLING: 0.5,
+        UnitTypeId.BANELING: 0.5,
+        UnitTypeId.ROACH: 2,
+        UnitTypeId.RAVAGER: 3,
+        UnitTypeId.HYDRALISK: 2,
+        UnitTypeId.LURKERMP: 3,
+        UnitTypeId.LURKERMPBURROWED: 3,
+        UnitTypeId.MUTALISK: 2,
+        UnitTypeId.CORRUPTOR: 2,
+        UnitTypeId.ULTRALISK: 6,
+        UnitTypeId.BROODLORD: 4,
+        UnitTypeId.INFESTOR: 2,
+        UnitTypeId.VIPER: 3,
+        UnitTypeId.QUEEN: 2,
+    }
+    if UnitTypeId is not None
+    else {}
+)
+
+
+def unit_supply(unit) -> float:
+    """완성된 유닛 한 기의 인구수. 저글링 한 쌍의 생산 비용과 구분한다."""
+    unit_type = getattr(unit, "type_id", None)
+    if UnitTypeId and isinstance(unit_type, UnitTypeId) and unit_type in UNIT_SUPPLY:
+        return UNIT_SUPPLY[unit_type]
+    proto = getattr(getattr(unit, "_type_data", None), "_proto", None)
+    supply = getattr(proto, "food_required", getattr(unit, "supply_cost", 1))
+    return supply if isinstance(supply, (float, int)) else 1
+
 
 def cleanup_assignments(manager):
     """

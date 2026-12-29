@@ -40,9 +40,7 @@ else:
             QUEEN = "QUEEN"
 
 
-from combat.assignment_manager import (
-    cleanup_assignments,
-)
+from combat.assignment_manager import UNIT_SUPPLY, cleanup_assignments, unit_supply
 from combat.base_defense import (
     HEAVY_BASE_THREAT,
     worker_evacuation_bases,
@@ -3048,40 +3046,7 @@ class CombatManager:
                 except (AttributeError, TypeError):
                     continue
 
-    # * Phase 41: 정확한 공급 비용 테이블 (supply_cost 속성 없음 -> 직접 정의)
-    _SUPPLY_TABLE = (
-        {
-            UnitTypeId.ZERGLING: 0.5,
-            UnitTypeId.BANELING: 0.5,
-            UnitTypeId.ROACH: 2,
-            UnitTypeId.RAVAGER: 3,
-            UnitTypeId.HYDRALISK: 2,
-            UnitTypeId.LURKERMP: 3,
-            UnitTypeId.LURKERMPBURROWED: 3,
-            UnitTypeId.MUTALISK: 2,
-            UnitTypeId.CORRUPTOR: 2,
-            UnitTypeId.ULTRALISK: 6,
-            UnitTypeId.BROODLORD: 4,
-            UnitTypeId.INFESTOR: 2,
-            UnitTypeId.VIPER: 3,
-            UnitTypeId.QUEEN: 2,
-        }
-        if UnitTypeId is not None
-        else {}
-    )
-
-    @classmethod
-    def _unit_supply(cls, unit) -> float:
-        unit_type = getattr(unit, "type_id", None)
-        if (
-            UnitTypeId
-            and isinstance(unit_type, UnitTypeId)
-            and unit_type in cls._SUPPLY_TABLE
-        ):
-            return cls._SUPPLY_TABLE[unit_type]
-        proto = getattr(getattr(unit, "_type_data", None), "_proto", None)
-        supply = getattr(proto, "food_required", getattr(unit, "supply_cost", 1))
-        return supply if isinstance(supply, (float, int)) else 1
+    _unit_supply = staticmethod(unit_supply)
 
     def _combat_power(self, units) -> float:
         """
@@ -3115,9 +3080,8 @@ class CombatManager:
             if not enemy_units.exists:
                 return
 
-            combat_types = set(self._SUPPLY_TABLE.keys())
             our_army = self.bot.units.filter(
-                lambda u: u.type_id in combat_types
+                lambda u: u.type_id in UNIT_SUPPLY
                 and can_join_combat(self.bot, u.tag, self.retreating_tags)
             )
             if not our_army.exists:

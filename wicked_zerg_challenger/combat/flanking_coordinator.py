@@ -16,6 +16,9 @@ import logging
 import math
 from typing import Dict, List
 
+from combat.assignment_manager import unit_supply
+from unit_authority_manager import can_join_combat
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -48,6 +51,7 @@ class FlankingCoordinator:
         self._flanking_active = False
         self._groups: Dict[int, List] = {}  # group_id -> [unit_tags]
         self._approach_points: Dict[int, object] = {}  # group_id -> Point2
+        self._target_center = None
         self._last_flank_time = 0.0
         self._phase = "IDLE"  # IDLE, APPROACH, ATTACK
 
@@ -56,46 +60,75 @@ class FlankingCoordinator:
         try:
             game_time = getattr(self.bot, "time", 0.0)
 
+            if getattr(
+                getattr(self.bot, "combat", None), "_base_defense_active", False
+            ):
+                self._clear_flank()
+                return
+
             if self._phase == "IDLE":
                 if game_time - self._last_flank_time < self.COOLDOWN:
                     return
                 if self._check_flanking_opportunity():
                     self._phase = "APPROACH"
                     self._last_flank_time = game_time
+                return
 
+            center = self._get_enemy_center()
+            if (
+                center is None
+                or self._target_center.distance_to(center) > self.SYNC_TOLERANCE
+                or game_time - self._last_flank_time >= self.COOLDOWN
+            ):
+                self._clear_flank()
+                return
+
+            groups = self._remaining_groups()
+            if len(groups) < 2 or not all(groups.values()):
+                self._clear_flank()
             elif self._phase == "APPROACH":
-                await self._execute_approach()
-                if self._all_groups_in_position():
+                if self._execute_approach(groups):
                     self._phase = "ATTACK"
-
             elif self._phase == "ATTACK":
-                await self._sync_attack()
-                self._phase = "IDLE"
-                self._flanking_active = False
-                self._groups.clear()
-                self._approach_points.clear()
+                self._sync_attack(groups, center)
+                self._clear_flank()
 
         except Exception as e:
             logger.warning(f"[FlankingCoordinator] on_step suppressed: {e}")
-            self._phase = "IDLE"
+            self._clear_flank()
+
+    def _clear_flank(self) -> None:
+        self._phase = "IDLE"
+        self._flanking_active = False
+        self._groups.clear()
+        self._approach_points.clear()
+        self._target_center = None
+
+    def _remaining_groups(self) -> dict:
+        """편성 이후 정찰·후퇴·방어로 전환된 유닛은 포위조에서 제외한다."""
+        available = {unit.tag: unit for unit in self._get_combat_units()}
+        groups = {}
+        for group_id, tags in self._groups.items():
+            remaining = [tag for tag in tags if tag in available]
+            self._groups[group_id] = remaining
+            groups[group_id] = [available[tag] for tag in remaining]
+        return groups
 
     def _check_flanking_opportunity(self) -> bool:
         """포위 기동 개시 조건 확인"""
         if not hasattr(self.bot, "units") or not Point2:
             return False
 
-        # 아군 전투 유닛 수집
+        enemy_center = self._get_enemy_center()
+        if enemy_center is None:
+            return False
+
         army = self._get_combat_units()
         if not army:
             return False
 
-        army_supply = sum(getattr(u, "supply_cost", 1) for u in army)
+        army_supply = sum(unit_supply(u) for u in army)
         if army_supply < self.MIN_ARMY_SUPPLY:
-            return False
-
-        # 적 중심 확인
-        enemy_center = self._get_enemy_center()
-        if not enemy_center:
             return False
 
         # 그룹 분할 및 접근 지점 생성
@@ -141,76 +174,31 @@ class FlankingCoordinator:
             group_id = idx % self.NUM_GROUPS
             self._groups[group_id].append(unit.tag)
 
+        self._target_center = enemy_center
         self._flanking_active = True
 
-    async def _execute_approach(self) -> None:
-        """각 그룹을 접근 웨이포인트로 이동"""
-        if not hasattr(self.bot, "units"):
-            return
+    def _execute_approach(self, groups) -> bool:
+        """양쪽 모두 60% 이상 도착하면 다음 단계에서 동시에 공격한다."""
+        ready = True
+        commanded = getattr(self.bot, "unit_tags_received_action", set())
+        for group_id, units in groups.items():
+            target = self._approach_points[group_id]
+            arrived = 0
+            for unit in units:
+                if unit.distance_to(target) <= self.SYNC_TOLERANCE:
+                    arrived += 1
+                elif unit.tag not in commanded:
+                    self.bot.do(unit.move(target))
+            if arrived / len(units) < 0.6:
+                ready = False
+        return ready
 
-        for group_id, tags in self._groups.items():
-            target = self._approach_points.get(group_id)
-            if not target:
-                continue
-
-            for tag in tags:
-                unit = self._find_by_tag(tag)
-                if not unit:
-                    continue
-                try:
-                    if unit.distance_to(target) > self.SYNC_TOLERANCE:
-                        self.bot.do(unit.move(target))
-                except Exception as e:
-                    logger.warning(
-                        f"[FlankingCoordinator] approach move suppressed: {e}"
-                    )
-                    continue
-
-    def _all_groups_in_position(self) -> bool:
-        """모든 그룹이 접근 지점에 도달했는지 확인"""
-        for group_id, tags in self._groups.items():
-            target = self._approach_points.get(group_id)
-            if not target:
-                continue
-
-            units_in_pos = 0
-            total = 0
-            for tag in tags:
-                unit = self._find_by_tag(tag)
-                if not unit:
-                    continue
-                total += 1
-                try:
-                    if unit.distance_to(target) <= self.SYNC_TOLERANCE:
-                        units_in_pos += 1
-                except Exception as e:
-                    logger.warning(
-                        f"[FlankingCoordinator] position check suppressed: {e}"
-                    )
-                    continue
-
-            # 그룹의 60% 이상이 도착해야 함
-            if total > 0 and units_in_pos / total < 0.6:
-                return False
-
-        return True
-
-    async def _sync_attack(self) -> None:
-        """모든 그룹 동시 돌격"""
-        enemy_center = self._get_enemy_center()
-        if not enemy_center:
-            return
-
-        for group_id, tags in self._groups.items():
-            for tag in tags:
-                unit = self._find_by_tag(tag)
-                if not unit:
-                    continue
-                try:
-                    self.bot.do(unit.attack(enemy_center))
-                except Exception as e:
-                    logger.warning(f"[FlankingCoordinator] sync attack suppressed: {e}")
-                    continue
+    def _sync_attack(self, groups, center) -> None:
+        commanded = getattr(self.bot, "unit_tags_received_action", set())
+        for units in groups.values():
+            for unit in units:
+                if unit.tag not in commanded:
+                    self.bot.do(unit.attack(center))
 
     def _get_combat_units(self) -> list:
         """전투 가능 유닛 반환 (퀸/드론 제외)"""
@@ -224,43 +212,36 @@ class FlankingCoordinator:
             UnitTypeId.LARVA,
         }
 
-        # locked_units 존중 (harassment 등에 잠긴 유닛 제외)
-        locked = set()
-        if hasattr(self.bot, "harassment_coord") and self.bot.harassment_coord:
-            locked = getattr(self.bot.harassment_coord, "locked_units", set())
-
-        units = []
-        for u in self.bot.units:
-            if u.type_id in exclude:
-                continue
-            if u.tag in locked:
-                continue
-            if not u.can_attack:
-                continue
-            units.append(u)
-        return units
+        board = getattr(self.bot, "blackboard", None)
+        defenders = board.get("defense_unit_tags", set()) if board else set()
+        harassers = getattr(getattr(self.bot, "combat", None), "harass_units", set())
+        locked = getattr(
+            getattr(self.bot, "harassment_coord", None), "locked_units", set()
+        )
+        return [
+            unit
+            for unit in self.bot.units
+            if unit.type_id not in exclude
+            and unit.can_attack
+            and unit.tag not in locked
+            and unit.tag not in harassers
+            and unit.tag not in defenders
+            and can_join_combat(self.bot, unit.tag)
+        ]
 
     def _get_enemy_center(self):
-        """적 전투 유닛 중심 위치"""
-        if not hasattr(self.bot, "enemy_units"):
+        """시야 안의 전투 유닛만 포위 대상으로 삼는다."""
+        enemies = getattr(self.bot, "enemy_units", None)
+        if not enemies:
             return None
-        enemies = self.bot.enemy_units
-        if not enemies or not enemies.exists:
-            return None
-        # 전투 유닛만 (일꾼 제외)
-        combat_enemies = enemies.filter(lambda e: e.can_attack and not e.is_structure)
-        if combat_enemies and combat_enemies.exists:
-            return combat_enemies.center
-        return enemies.center
-
-    def _find_by_tag(self, tag: int):
-        """태그로 유닛 찾기"""
-        if not hasattr(self.bot, "units"):
-            return None
-        for u in self.bot.units:
-            if u.tag == tag:
-                return u
-        return None
+        workers = {UnitTypeId.SCV, UnitTypeId.PROBE, UnitTypeId.DRONE, UnitTypeId.MULE}
+        combat_enemies = enemies.filter(
+            lambda enemy: enemy.is_visible
+            and enemy.can_attack
+            and not enemy.is_structure
+            and enemy.type_id not in workers
+        )
+        return combat_enemies.center if combat_enemies else None
 
     @property
     def is_flanking(self) -> bool:
