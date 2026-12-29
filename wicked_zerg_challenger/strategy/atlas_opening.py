@@ -260,6 +260,12 @@ class AtlasOpening:
             and b.time >= 261
             and not self._structures(Unit.ROACHWARREN)
         ):
+            if (
+                not b.can_afford(Unit.ROACHWARREN)
+                and b.supply_workers
+                and b.state.score.collection_rate_minerals > 0
+            ):
+                return True
             if await self._build(Unit.ROACHWARREN):
                 return True
         if b.time >= self.matchup.evolution and not self._structures(

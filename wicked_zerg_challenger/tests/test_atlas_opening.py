@@ -296,6 +296,62 @@ def test_terran_warren_follows_fourth_base(bot):
     assert bot.build.await_args.args == (Unit.ROACHWARREN,)
 
 
+def prepare_warren(bot):
+    bot.supply_cap, bot.supply_left, bot.supply_workers = 90, 20, 29
+    bot.state.score = SimpleNamespace(collection_rate_minerals=1427)
+    bot.townhalls.extend(piece(Unit.HATCHERY, i) for i in (4, 5, 6))
+    bot.structures.extend([piece(Unit.EXTRACTOR, 10), piece(Unit.SPAWNINGPOOL, 11)])
+    bot.units.extend(piece(Unit.QUEEN, i) for i in (14, 15))
+    bot.minerals = 54
+    bot.can_afford.side_effect = lambda kind: (
+        bot.minerals >= 150 if kind in {Unit.ROACHWARREN, Unit.QUEEN} else True
+    )
+
+
+def test_terran_warren_holds_larva_spending_until_construction_can_start(bot):
+    prepare_warren(bot)
+    step(bot, 262)
+    bot.build.assert_not_awaited()
+    bot.larva.first.train.assert_not_called()
+    bot.minerals = 150
+    step(bot, 267)
+    assert bot.build.await_args.args == (Unit.ROACHWARREN,)
+    bot.larva.first.train.assert_not_called()
+
+
+@pytest.mark.parametrize("workers,rate", [(0, 1427), (29, 0)])
+def test_stalled_mining_does_not_lock_larvae_for_warren(bot, workers, rate):
+    prepare_warren(bot)
+    bot.supply_workers = workers
+    bot.state.score.collection_rate_minerals = rate
+    step(bot, 262)
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+
+
+def test_warren_under_construction_releases_reserve(bot):
+    prepare_warren(bot)
+    bot.structures.append(piece(Unit.ROACHWARREN, 16, ready=False))
+    step(bot, 262)
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+
+
+def test_failed_warren_placement_still_allows_production(bot):
+    prepare_warren(bot)
+    bot.minerals = 150
+    bot.build.return_value = False
+    step(bot, 262)
+    assert bot.build.await_args.args == (Unit.ROACHWARREN,)
+    bot.townhalls.first.train.assert_called_once_with(Unit.QUEEN)
+
+
+def test_warren_reserve_does_not_delay_overlord(bot):
+    prepare_warren(bot)
+    bot.supply_left = 1
+    bot.minerals = 100
+    step(bot, 262)
+    bot.larva.first.train.assert_called_once_with(Unit.OVERLORD)
+
+
 def test_queen_targets_wait_for_their_opening_window(bot):
     bot.supply_cap, bot.supply_left = 45, 9
     bot.townhalls.extend(piece(Unit.HATCHERY, i) for i in (4, 5))
