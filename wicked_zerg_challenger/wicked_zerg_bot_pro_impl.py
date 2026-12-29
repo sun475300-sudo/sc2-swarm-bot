@@ -677,8 +677,8 @@ class WickedZergBotProImpl(BotAI):
 
                     # Save model
                     if hasattr(self.rl_agent, "save_model"):
-                        model_path = "local_training/models/rl_agent_model.npz"
-                        self.rl_agent.save_model(model_path)
+                        # 시작할 때 읽은 파일에 저장한다(실행 위치와 무관).
+                        self.rl_agent.save_model()
 
                 # Reset reward system
                 if hasattr(self, "_reward_system"):

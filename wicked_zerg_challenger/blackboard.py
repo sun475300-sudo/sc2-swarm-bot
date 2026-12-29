@@ -193,6 +193,8 @@ class GameStateBlackboard:
             self.enemy_race = str(value)
         elif key == "is_rush_detected":
             self.threat.is_rushing = bool(value)
+        elif key == "last_enemy_seen_time":
+            self.last_enemy_seen_time = float(value)
 
     def get(self, key: str, default: Any = None) -> Any:
         """Get a state value (Backward Compatibility)"""

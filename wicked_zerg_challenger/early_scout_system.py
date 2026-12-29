@@ -9,6 +9,8 @@ opening decisions can consume the scout state reliably.
 import logging
 from typing import Any, Dict, List, Optional, Set
 
+from unit_authority_manager import SCOUT_LING_LIMIT
+
 logger = logging.getLogger("EarlyScoutSystem")
 
 try:
@@ -62,7 +64,7 @@ class EarlyScoutSystem:
         self.early_game_threshold = 300.0
 
         self.scout_ling_tags: List[int] = []
-        self.max_scout_lings = 3
+        self.max_scout_lings = SCOUT_LING_LIMIT
         self.ling_scouts_assigned = False
 
         self.scout_overlord_tag: Optional[int] = None
@@ -102,6 +104,10 @@ class EarlyScoutSystem:
     def _can_reserve(self, unit: Any) -> bool:
         authority = getattr(self.bot, "unit_authority", None)
         return not authority or authority.can_reserve(unit.tag, self.AUTHORITY_NAME)
+
+    def _has_free_ling_slot(self) -> bool:
+        authority = getattr(self.bot, "unit_authority", None)
+        return not authority or authority.has_free_scout_ling_slot()
 
     def _release(self, tag: Optional[int]) -> None:
         authority = getattr(self.bot, "unit_authority", None)
@@ -233,7 +239,9 @@ class EarlyScoutSystem:
         # 초반 방어 병력이 남도록 절반까지만 정찰에 쓴다
         scout_count = min(self.max_scout_lings, max(1, int(zerglings.amount) // 2))
         scout_lings = [
-            ling for ling in zerglings.take(scout_count) if self._reserve(ling)
+            ling
+            for ling in zerglings.take(scout_count)
+            if self._has_free_ling_slot() and self._reserve(ling)
         ]
         if not scout_lings:
             return
@@ -482,6 +490,8 @@ class EarlyScoutSystem:
                     patrol_targets.append(exp)
 
         # Send a zergling on patrol through all waypoints
+        if not self._has_free_ling_slot():
+            return  # 전용 저글링이 이미 모두 정찰 중
         available = zerglings.filter(self._can_reserve)
         if not available:
             return

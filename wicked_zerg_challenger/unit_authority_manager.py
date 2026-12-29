@@ -12,10 +12,18 @@ from utils.logger import get_logger
 
 try:
     from sc2.bot_ai import BotAI
+    from sc2.ids.unit_typeid import UnitTypeId
 except ImportError:
 
     class BotAI:
         pass
+
+    class UnitTypeId:
+        ZERGLING = "ZERGLING"
+
+
+# 정찰 전용 저글링 수. 초반 정찰과 상시 정찰을 합친 한도이며 나머지는 전투에 남긴다.
+SCOUT_LING_LIMIT = 2
 
 
 class AuthorityLevel(IntEnum):
@@ -152,6 +160,15 @@ class UnitAuthorityManager:
         auth.last_command_time = game_time
         auth.reserved = True
         return True
+
+    def has_free_scout_ling_slot(self) -> bool:
+        """정찰 전용 저글링을 더 예약할 수 있는지 확인 (죽은 저글링은 세지 않음)"""
+        reserved = sum(
+            1
+            for ling in self.bot.units(UnitTypeId.ZERGLING)
+            if self.is_reserved(ling.tag)
+        )
+        return reserved < SCOUT_LING_LIMIT
 
     def is_reserved(self, unit_tag: int) -> bool:
         current = self.authorities.get(unit_tag)
