@@ -302,6 +302,59 @@ class TestWorkerHarassmentDefense(unittest.TestCase):
             [("gather", worker.tag, 101) for worker in bot.workers[:-1]],
         )
 
+    def test_marine_on_perimeter_does_not_lure_miners_out_of_defense_range(self):
+        bot = self._terran_push()
+        bot.enemy_units = FakeUnits(bot.enemy_units[:4])
+        for marine in bot.enemy_units:
+            marine.position = Point2((50, 63))
+
+        asyncio.run(CombatManager(bot).respond_to_worker_harassment())
+
+        self.assertEqual(bot.actions, [("attack", bot.queen.tag, 200)])
+
+    def test_perimeter_units_do_not_increase_miner_pull_for_one_intruder(self):
+        bot = self._terran_push()
+        bot.enemy_units = FakeUnits(bot.enemy_units[:4])
+        for marine in bot.enemy_units[1:]:
+            marine.position = Point2((62, 50))
+
+        asyncio.run(CombatManager(bot).respond_to_worker_harassment())
+
+        self.assertCountEqual(
+            [a for a in bot.actions if a[1] in bot.workers.tags],
+            [("attack", 13, 200), ("attack", 12, 200), ("attack", 14, 200)],
+        )
+
+    def test_miners_return_when_marine_reaches_perimeter_but_queen_keeps_fighting(self):
+        bot = self._terran_push()
+        bot.enemy_units = FakeUnits(bot.enemy_units[:1])
+        manager = CombatManager(bot)
+        asyncio.run(manager.respond_to_worker_harassment())
+        pulled = manager._worker_harass_defender_tags.copy()
+        self.assertEqual(len(pulled), 3)
+
+        bot.actions.clear()
+        bot.enemy_units[0].position = Point2((63, 50))
+        asyncio.run(manager.respond_to_worker_harassment())
+
+        self.assertCountEqual(
+            bot.actions,
+            [("attack", bot.queen.tag, 200)] + [("gather", tag, 100) for tag in pulled],
+        )
+        self.assertFalse(manager._worker_harass_defender_tags)
+
+    def test_large_push_still_triggers_evacuation_on_perimeter(self):
+        bot = self._terran_push()
+        for enemy in bot.enemy_units:
+            enemy.position = Point2((63, 50))
+
+        asyncio.run(CombatManager(bot).respond_to_worker_harassment())
+
+        self.assertEqual(
+            [a for a in bot.actions if a[1] in bot.workers.tags],
+            [("gather", worker.tag, 101) for worker in bot.workers],
+        )
+
     def test_worker_surround_does_not_recall_evacuating_or_remote_miners(self):
         bot = self._terran_push()
         bot.structures = UnitSource()

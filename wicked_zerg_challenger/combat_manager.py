@@ -65,7 +65,7 @@ from combat.rally_point_calculator import (
     update_rally_point,
 )
 
-from config.constants import WORKER_DEFEND_RADIUS
+from config.constants import BASE_THREAT_RADIUS, WORKER_DEFEND_RADIUS
 from unit_authority_manager import can_join_combat
 from utils.distance_cache import DistanceCache
 from utils.frame_cache import FrameCache
@@ -4171,7 +4171,7 @@ class CombatManager:
                 return
 
             active_defender_tags = set()
-            threat_found = False
+            evacuating = False
 
             for base in self._iter_units(townhalls):
                 base_position = getattr(base, "position", base)
@@ -4179,31 +4179,22 @@ class CombatManager:
                 if not enemy_threats:
                     continue
 
-                threat_found = True
                 local_workers = self._closer_than(
                     self.bot.workers, WORKER_DEFEND_RADIUS, base_position
                 )
                 ground_threats = self._filter_collection(
                     enemy_threats, lambda unit: not getattr(unit, "is_flying", False)
                 )
-                target = self._closest_from_collection(ground_threats, base_position)
                 safe_bases = worker_evacuation_bases(self.bot, enemy_threats)
-                if target is None or safe_bases:
+                if not ground_threats or safe_bases:
+                    evacuating = True
                     self._evacuate_workers(local_workers, enemy_threats, safe_bases)
                 else:
-                    worker_count = min(
-                        self._units_amount(ground_threats) * 3,
-                        self._units_amount(local_workers),
+                    active_defender_tags.update(
+                        self._pull_worker_defenders(
+                            local_workers, ground_threats, base_position
+                        )
                     )
-                    defenders = self._closest_n_units(
-                        local_workers, getattr(target, "position", target), worker_count
-                    )
-                    for worker in defenders:
-                        try:
-                            self.bot.do(worker.attack(target))
-                            active_defender_tags.add(worker.tag)
-                        except (AttributeError, TypeError):
-                            continue
 
                 for queen in self._get_queens_near(base_position, 20):
                     targets = self._filter_collection(
@@ -4224,7 +4215,7 @@ class CombatManager:
                     except (AttributeError, TypeError):
                         continue
 
-            if threat_found:
+            if evacuating or active_defender_tags:
                 self._worker_harass_defender_tags.update(active_defender_tags)
                 return
 
@@ -4232,6 +4223,25 @@ class CombatManager:
 
         except Exception as e:
             self.logger.warning(f"Worker harassment response error: {e}")
+
+    def _pull_worker_defenders(self, workers, threats, base_position):
+        """Use the same pursuit limit as mandatory defense, even during a raid."""
+        intruders = self._closer_than(threats, BASE_THREAT_RADIUS, base_position)
+        target = self._closest_from_collection(intruders, base_position)
+        if target is None:
+            return set()
+
+        local = self._closer_than(workers, BASE_THREAT_RADIUS, base_position)
+        count = min(self._units_amount(intruders) * 3, self._units_amount(local))
+        defenders = self._closest_n_units(local, target.position, count)
+        tags = set()
+        for worker in defenders:
+            try:
+                self.bot.do(worker.attack(target))
+                tags.add(worker.tag)
+            except (AttributeError, TypeError):
+                continue
+        return tags
 
     def _evacuate_workers(self, workers, threats, safe_bases):
         """Prefer mining at a safe base, otherwise move away from attackers."""
@@ -4466,7 +4476,10 @@ class CombatManager:
         for worker in defense_workers:
             try:
                 # * CRITICAL: 일꾼이 기지에서 12거리 이상 벗어나면 즉시 복귀 *
-                if closest_townhall and worker.distance_to(closest_townhall) > 12:
+                if (
+                    closest_townhall
+                    and worker.distance_to(closest_townhall) >= BASE_THREAT_RADIUS
+                ):
                     self.bot.do(
                         worker.gather(
                             self.bot.mineral_field.closest_to(closest_townhall)
@@ -4479,7 +4492,8 @@ class CombatManager:
                     base_close_threats = [
                         e
                         for e in threat_enemies
-                        if closest_townhall and e.distance_to(closest_townhall) < 12
+                        if closest_townhall
+                        and e.distance_to(closest_townhall) < BASE_THREAT_RADIUS
                     ]
                     if base_close_threats:
                         # 일꾼에게 가까운 위협 공격
@@ -4498,7 +4512,8 @@ class CombatManager:
                     # 위협 위치가 기지 근처(12거리)에 있을 때만 공격
                     if (
                         closest_townhall
-                        and threat_position.distance_to(closest_townhall) < 12
+                        and threat_position.distance_to(closest_townhall)
+                        < BASE_THREAT_RADIUS
                     ):
                         self.bot.do(worker.attack(threat_position))
                     else:
