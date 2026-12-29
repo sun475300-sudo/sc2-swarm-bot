@@ -117,6 +117,9 @@ DIFFICULTY_BY_NAME = {
     "Hard": Difficulty.Hard,
     "Harder": Difficulty.Harder,
     "VeryHard": Difficulty.VeryHard,
+    "CheatVision": Difficulty.CheatVision,
+    "CheatMoney": Difficulty.CheatMoney,
+    "CheatInsane": Difficulty.CheatInsane,
 }
 
 

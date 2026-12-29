@@ -67,8 +67,8 @@ class TestDifficultyProgressionBasics(unittest.TestCase):
     def test_initialization(self):
         """Test DifficultyProgression initialization"""
         self.assertIsNotNone(self.progression)
-        self.assertEqual(self.progression.win_rate_threshold, 0.90)
-        self.assertEqual(self.progression.min_games_for_progression, 10)
+        self.assertEqual(self.progression.win_rate_threshold, 0.80)
+        self.assertEqual(self.progression.min_games_for_progression, 100)
 
     def test_difficulty_ladder_order(self):
         """Test difficulty ladder is properly ordered"""
@@ -137,6 +137,21 @@ class TestGameRecording(unittest.TestCase):
         self.assertEqual(stats["wins"], 3)
         self.assertEqual(stats["losses"], 2)
 
+    def test_ties_count_as_non_wins_and_remain_visible(self):
+        for _ in range(79):
+            self.progression.record_game("TestMap", Race.Zerg, Difficulty.Medium, True)
+        for _ in range(21):
+            self.progression.record_game(
+                "TestMap", Race.Zerg, Difficulty.Medium, False, tied=True
+            )
+        stats = self.progression.stats["TestMap"][Race.Zerg][Difficulty.Medium]
+        self.assertEqual((stats["wins"], stats["losses"], stats["ties"]), (79, 0, 21))
+        self.assertEqual(
+            self.progression.get_recommended_difficulty("TestMap", Race.Zerg),
+            Difficulty.Medium,
+        )
+        self.assertIn("21T", self.progression.get_stats_summary("TestMap", Race.Zerg))
+
     def test_record_different_maps(self):
         """Test recording games on different maps"""
         self.progression.record_game("Map1", Race.Terran, Difficulty.Easy, True)
@@ -167,11 +182,11 @@ class TestDifficultyRecommendation(unittest.TestCase):
     def test_recommend_default_difficulty(self):
         """Test default difficulty recommendation for new map"""
         difficulty = self.progression.get_recommended_difficulty("NewMap", Race.Terran)
-        self.assertEqual(difficulty, Difficulty.Easy)
+        self.assertEqual(difficulty, Difficulty.Medium)
 
     def test_recommend_stay_on_current_difficulty(self):
         """Test staying on current difficulty with low win rate"""
-        # Record 10 games with 70% win rate (below 90% threshold)
+        # Fewer than 100 results never advance a stage.
         for i in range(10):
             self.progression.record_game(
                 "TestMap", Race.Protoss, Difficulty.Medium, won=(i < 7)
@@ -182,24 +197,72 @@ class TestDifficultyRecommendation(unittest.TestCase):
         )
         self.assertEqual(difficulty, Difficulty.Medium)
 
-    def test_recommend_next_difficulty_after_mastery(self):
-        """Test progression to next difficulty after achieving 90% win rate"""
-        # Suppress stdout to avoid emoji encoding errors
-        old_stdout = sys.stdout
-        sys.stdout = StringIO()
-        try:
-            # Record 10 games with 100% win rate
-            for i in range(10):
-                self.progression.record_game(
-                    "TestMap", Race.Zerg, Difficulty.Easy, won=True
-                )
+    def record(self, difficulty, wins, losses=0):
+        for won in [True] * wins + [False] * losses:
+            self.progression.record_game("TestMap", Race.Zerg, difficulty, won)
 
-            difficulty = self.progression.get_recommended_difficulty(
-                "TestMap", Race.Zerg
-            )
-            self.assertEqual(difficulty, Difficulty.Medium)
-        finally:
-            sys.stdout = old_stdout
+    def current(self):
+        return self.progression.get_recommended_difficulty("TestMap", Race.Zerg)
+
+    def test_recommend_next_difficulty_after_mastery(self):
+        self.record(Difficulty.Medium, 80, 19)
+        self.assertEqual(self.current(), Difficulty.Medium)
+        self.record(Difficulty.Medium, 0, 1)
+        self.assertEqual(self.current(), Difficulty.MediumHard)
+
+    def test_perfect_record_needs_full_sample(self):
+        self.record(Difficulty.Medium, 99)
+        self.assertEqual(self.current(), Difficulty.Medium)
+        self.record(Difficulty.Medium, 1)
+        self.assertEqual(self.current(), Difficulty.MediumHard)
+
+    def test_previous_losses_roll_out_after_reload(self):
+        self.record(Difficulty.Medium, 0, 21)
+        self.record(Difficulty.Medium, 79)
+        self.assertEqual(self.current(), Difficulty.Medium)
+        self.progression = DifficultyProgression(data_file=self.temp_file.name)
+        self.record(Difficulty.Medium, 1)
+        self.assertEqual(self.current(), Difficulty.MediumHard)
+        self.assertEqual(
+            self.progression.stats["TestMap"][Race.Zerg][Difficulty.Medium]["losses"],
+            21,
+        )
+
+    def test_stage_order_and_final_threshold(self):
+        stages = (
+            Difficulty.Medium,
+            Difficulty.MediumHard,
+            Difficulty.Hard,
+            Difficulty.Harder,
+            Difficulty.VeryHard,
+            Difficulty.CheatVision,
+            Difficulty.CheatMoney,
+            Difficulty.CheatInsane,
+        )
+        for index, difficulty in enumerate(stages):
+            self.assertEqual(self.current(), difficulty)
+            self.record(difficulty, 79, 20)
+            self.assertEqual(self.current(), difficulty)
+            self.assertFalse(self.progression.is_complete("TestMap", Race.Zerg))
+            self.record(difficulty, 1)
+            self.assertEqual(self.current(), stages[min(index + 1, len(stages) - 1)])
+        self.assertTrue(self.progression.is_complete("TestMap", Race.Zerg))
+        self.assertFalse(self.progression.is_complete("TestMap", Race.Terran))
+        self.assertFalse(self.progression.is_complete("OtherMap", Race.Zerg))
+
+    def test_old_totals_and_unrelated_difficulties_do_not_skip_a_level(self):
+        self.progression.stats = {
+            "TestMap": {
+                Race.Zerg: {
+                    Difficulty.Medium: {"wins": 900, "losses": 100},
+                    Difficulty.Hard: {"wins": 100, "losses": 0},
+                }
+            }
+        }
+        self.record(Difficulty.Medium, 10)
+        self.assertEqual(self.current(), Difficulty.Medium)
+        self.record(Difficulty.Medium, 90)
+        self.assertEqual(self.current(), Difficulty.MediumHard)
 
 
 class TestProgressionChecking(unittest.TestCase):
@@ -221,54 +284,26 @@ class TestProgressionChecking(unittest.TestCase):
             pass
 
     def test_no_progression_with_few_games(self):
-        """Test no progression with insufficient games"""
-        # Suppress stdout to avoid emoji encoding errors
-        old_stdout = sys.stdout
-        sys.stdout = StringIO()
-        try:
-            # Record only 5 games (below minimum of 10)
-            for i in range(5):
-                self.progression.record_game(
-                    "TestMap", Race.Terran, Difficulty.Easy, won=True
-                )
-
-            # Should not progress yet
-            difficulty = self.progression.get_recommended_difficulty(
-                "TestMap", Race.Terran
-            )
-            # With only 5 games, still recommends Easy (not enough for progression)
-            self.assertIn(
-                difficulty, [Difficulty.VeryEasy, Difficulty.Easy, Difficulty.Medium]
-            )
-        finally:
-            sys.stdout = old_stdout
+        for _ in range(5):
+            self.progression.record_game("TestMap", Race.Terran, Difficulty.Easy, True)
+        self.assertEqual(
+            self.progression.get_recommended_difficulty("TestMap", Race.Terran),
+            Difficulty.Medium,
+        )
 
     def test_progression_with_high_winrate(self):
-        """Test progression triggers with high win rate"""
-        # Suppress stdout to avoid emoji encoding errors
-        old_stdout = sys.stdout
-        sys.stdout = StringIO()
-        try:
-            # Record 10 wins (100% win rate) at Medium difficulty
-            for i in range(10):
-                self.progression.record_game(
-                    "TestMap", Race.Protoss, Difficulty.Medium, won=True
-                )
-
-            # Check that win rate is 100%
-            stats = self.progression.stats["TestMap"][Race.Protoss][Difficulty.Medium]
-            self.assertEqual(stats["wins"], 10)
-            self.assertEqual(stats["losses"], 0)
-
-            # With 100% win rate at Medium, should recommend Medium or higher
-            difficulty = self.progression.get_recommended_difficulty(
-                "TestMap", Race.Protoss
-            )
-            self.assertIn(
-                difficulty, [Difficulty.Medium, Difficulty.MediumHard, Difficulty.Hard]
-            )
-        finally:
-            sys.stdout = old_stdout
+        for _ in range(10):
+            self.progression.record_game("TestMap", Race.Protoss, Difficulty.Medium, True)
+        stats = self.progression.stats["TestMap"][Race.Protoss][Difficulty.Medium]
+        self.assertEqual(stats["wins"], 10)
+        self.assertEqual(stats["losses"], 0)
+        self.assertEqual(
+            self.progression.get_recommended_difficulty("TestMap", Race.Protoss),
+            Difficulty.Medium,
+        )
+        self.assertNotIn(
+            "[OK]", self.progression.get_stats_summary("TestMap", Race.Protoss)
+        )
 
 
 class TestStatsSerDe(unittest.TestCase):

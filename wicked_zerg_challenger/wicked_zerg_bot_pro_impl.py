@@ -181,7 +181,7 @@ class WickedZergBotProImpl(BotAI):
                 try:
                     from sc2.data import Difficulty
 
-                    self.current_difficulty = Difficulty.Easy
+                    self.current_difficulty = Difficulty.Medium
                     self.logger.info("[DIFFICULTY] Using fallback difficulty: Easy")
                 except ImportError:
                     self.current_difficulty = None
@@ -190,7 +190,7 @@ class WickedZergBotProImpl(BotAI):
             try:
                 from sc2.data import Difficulty
 
-                self.current_difficulty = Difficulty.Easy
+                self.current_difficulty = Difficulty.Medium
             except ImportError:
                 self.current_difficulty = None
 

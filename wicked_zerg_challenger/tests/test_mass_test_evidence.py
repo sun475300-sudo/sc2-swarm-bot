@@ -261,3 +261,11 @@ def test_empty_selection_cannot_validate(tmp_path, monkeypatch):
     output = tmp_path / "report.json"
     assert runner.main(command(output)) == 2
     assert not output.exists()
+
+
+@pytest.mark.parametrize("name", ["CheatVision", "CheatMoney", "CheatInsane"])
+def test_top_engine_difficulties_are_selectable(name):
+    from sc2.data import Difficulty
+
+    args = runner.parse_args(["--difficulty", name, "--games", "1"])
+    assert {item[2] for item in runner.build_test_cases(args)} == {Difficulty[name]}

@@ -92,9 +92,13 @@ def run_single_game(game_num, progression_system):
             map_instance, [bot, Computer(opponent_race, difficulty)], realtime=False
         )
 
-        # Record result
+        if result not in (Result.Victory, Result.Defeat, Result.Tie):
+            logger.error("No completed outcome for game %s", game_num)
+            return False, None
         won = result == Result.Victory
-        progression_system.record_game(map_name, opponent_race, difficulty, won)
+        progression_system.record_game(
+            map_name, opponent_race, difficulty, won, tied=result == Result.Tie
+        )
 
         # Show stats
         logger.info(progression_system.get_stats_summary(map_name, opponent_race))
@@ -150,7 +154,7 @@ def main():
     logger.info("=" * 70)
     logger.info(f"  Block Size: {total_games} games")
     logger.info(f"  Scoring: +50(7W+) / +20(5W+) / 0(3W+) / -30(2W-)")
-    logger.info(f"  Auto-Progress at: 90% win rate (min 10 games)")
+    logger.info(f"  Auto-Progress at 80 wins in the latest 100 games")
     logger.info("=" * 70)
     wins = 0
     losses = 0

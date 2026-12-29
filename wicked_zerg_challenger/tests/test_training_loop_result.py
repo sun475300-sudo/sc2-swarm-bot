@@ -25,3 +25,15 @@ def test_result_is_recorded_for_difficulty_progression(monkeypatch, result, won)
 
     assert run_training_loop.run_single_game(1, progression) == (True, won)
     assert progression.record_game.call_args.args[-1] is won
+    assert progression.record_game.call_args.kwargs["tied"] is (result == Result.Tie)
+
+
+@pytest.mark.parametrize("result", [None, Result.Undecided, "error"])
+def test_missing_or_failed_outcome_does_not_change_the_window(monkeypatch, result):
+    progression = Mock()
+    progression.get_recommended_difficulty.return_value = Difficulty.Medium
+    monkeypatch.setattr(run_training_loop, "run_game", Mock(return_value=result))
+    monkeypatch.setattr(run_training_loop.maps, "get", Mock(return_value="map"))
+
+    assert run_training_loop.run_single_game(1, progression) == (False, None)
+    progression.record_game.assert_not_called()

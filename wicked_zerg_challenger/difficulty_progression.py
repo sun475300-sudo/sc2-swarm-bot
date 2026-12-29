@@ -1,12 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-Difficulty Progression System - 난이도 자동 조정
-
-승률 90% 도달 시 자동으로 다음 난이도로 상승:
-- 맵별, 종족별, 난이도별 승률 추적
-- 90% 승률 도달 시 난이도 자동 상승
-- 데이터 영구 저장
-"""
+"""내장 AI의 난이도별 최근 100경기와 누적 기록을 분리한다."""
 
 import json
 import logging
@@ -18,37 +11,47 @@ from sc2.data import Difficulty, Race
 logger = logging.getLogger("DifficultyProgression")
 
 
-class DifficultyProgression:
-    """
-    난이도 자동 조정 시스템
+WINDOW_SIZE = 100
+REQUIRED_WINS = 80
+STAGES = (
+    Difficulty.Medium,
+    Difficulty.MediumHard,
+    Difficulty.Hard,
+    Difficulty.Harder,
+    Difficulty.VeryHard,
+    Difficulty.CheatVision,
+    Difficulty.CheatMoney,
+    Difficulty.CheatInsane,
+)
 
-    기능:
-    1. 맵별/종족별/난이도별 승률 추적
-    2. 90% 승률 도달 시 자동 상승
-    3. 진행도 저장/로드
-    """
+
+def passes_stage(wins: int, completed: int) -> bool:
+    return completed == WINDOW_SIZE and REQUIRED_WINS <= wins <= completed
+
+
+def _qualified(stats: Dict) -> bool:
+    # 과거 누적 승패에는 경기 순서가 없어 최근 100전의 근거로 쓸 수 없다.
+    recent = stats.get("recent", "")
+    return (
+        isinstance(recent, str)
+        and set(recent) <= {"W", "L", "T"}
+        and passes_stage(recent.count("W"), len(recent))
+    )
+
+
+class DifficultyProgression:
+    """맵과 상대 종족별로 다음 내장 AI 난이도를 추천한다."""
 
     # 난이도 순서
-    DIFFICULTY_LADDER = [
-        Difficulty.VeryEasy,
-        Difficulty.Easy,
-        Difficulty.Medium,
-        Difficulty.MediumHard,
-        Difficulty.Hard,
-        Difficulty.Harder,
-        Difficulty.VeryHard,
-        Difficulty.CheatVision,
-        Difficulty.CheatMoney,
-        Difficulty.CheatInsane,
-    ]
+    DIFFICULTY_LADDER = [Difficulty.VeryEasy, Difficulty.Easy, *STAGES]
 
     def __init__(
         self, data_file: str = "local_training/data/difficulty_progression.json"
     ):
         self.data_file = Path(data_file)
         self.stats: Dict = {}  # {map_name: {race: {difficulty: {wins, losses}}}}
-        self.win_rate_threshold = 0.90  # 90%
-        self.min_games_for_progression = 10  # 최소 10게임
+        self.win_rate_threshold = REQUIRED_WINS / WINDOW_SIZE
+        self.min_games_for_progression = WINDOW_SIZE
 
         self._load_stats()
 
@@ -113,59 +116,35 @@ class DifficultyProgression:
         return stats
 
     def record_game(
-        self, map_name: str, opponent_race: Race, difficulty: Difficulty, won: bool
+        self,
+        map_name: str,
+        opponent_race: Race,
+        difficulty: Difficulty,
+        won: bool,
+        *,
+        tied: bool = False,
     ) -> None:
-        """게임 결과 기록"""
-        # 맵 초기화
-        if map_name not in self.stats:
-            self.stats[map_name] = {}
-
-        # 종족 초기화
-        if opponent_race not in self.stats[map_name]:
-            self.stats[map_name][opponent_race] = {}
-
-        # 난이도 초기화
-        if difficulty not in self.stats[map_name][opponent_race]:
-            self.stats[map_name][opponent_race][difficulty] = {"wins": 0, "losses": 0}
-
-        # 기록
-        if won:
-            self.stats[map_name][opponent_race][difficulty]["wins"] += 1
-        else:
-            self.stats[map_name][opponent_race][difficulty]["losses"] += 1
-
-        # 저장
+        """완료된 경기만 기록하고 무승부도 승률 분모에 반영한다."""
+        if not isinstance(won, bool) or not isinstance(tied, bool) or (won and tied):
+            raise ValueError("Expected one completed game outcome")
+        by_race = self.stats.setdefault(map_name, {}).setdefault(opponent_race, {})
+        stats = by_race.setdefault(difficulty, {"wins": 0, "losses": 0})
+        key, outcome = ("wins", "W") if won else ("losses", "L")
+        if tied:
+            key, outcome = "ties", "T"
+        stats[key] = stats.get(key, 0) + 1
+        was_qualified = _qualified(stats)
+        stats["recent"] = (stats.get("recent", "") + outcome)[-WINDOW_SIZE:]
         self._save_stats()
-
-        # 진행도 체크
-        self._check_progression(map_name, opponent_race, difficulty)
-
-    def _check_progression(
-        self, map_name: str, opponent_race: Race, difficulty: Difficulty
-    ) -> None:
-        """승률 체크 및 난이도 상승 판단"""
-        stats = self.stats[map_name][opponent_race][difficulty]
-        wins = stats["wins"]
-        losses = stats["losses"]
-        total = wins + losses
-
-        if total < self.min_games_for_progression:
-            return
-
-        win_rate = wins / total
-
-        if win_rate >= self.win_rate_threshold:
-            next_diff = self._get_next_difficulty(difficulty)
-            if next_diff:
-                logger.info(f"\n{'='*70}")
-                logger.info(f"[OK] DIFFICULTY PROGRESSION! [OK]")
-                logger.info(f"{'='*70}")
-                logger.info(f"  Map: {map_name}")
-                logger.info(f"  Opponent: {opponent_race.name}")
-                logger.info(f"  Current: {difficulty.name}")
-                logger.info(f"  Win Rate: {win_rate*100:.1f}% ({wins}W/{losses}L)")
-                logger.info(f"  >>> ADVANCING TO: {next_diff.name} <<<")
-                logger.info(f"{'='*70}\n")
+        if not was_qualified and _qualified(stats) and difficulty in STAGES:
+            logger.info(
+                "Stage passed on %s vs %s at %s with %s/%s wins",
+                map_name,
+                opponent_race.name,
+                difficulty.name,
+                stats["recent"].count("W"),
+                WINDOW_SIZE,
+            )
 
     def _get_next_difficulty(self, current: Difficulty) -> Optional[Difficulty]:
         """다음 난이도 반환"""
@@ -177,45 +156,21 @@ class DifficultyProgression:
             pass
         return None
 
+    def _first_pending(self, map_name: str, opponent_race: Race) -> Optional[Difficulty]:
+        records = self.stats.get(map_name, {}).get(opponent_race, {})
+        return next(
+            (level for level in STAGES if not _qualified(records.get(level, {}))),
+            None,
+        )
+
     def get_recommended_difficulty(
         self, map_name: str, opponent_race: Race
     ) -> Difficulty:
-        """추천 난이도 반환"""
-        if map_name not in self.stats:
-            return Difficulty.Easy  # 기본값
+        """항상 중간 난이도부터 검사하고 통과하지 않은 첫 단계를 선택한다."""
+        return self._first_pending(map_name, opponent_race) or STAGES[-1]
 
-        if opponent_race not in self.stats[map_name]:
-            return Difficulty.Easy
-
-        # 가장 높은 난이도 중 90% 미만인 것 찾기
-        race_stats = self.stats[map_name][opponent_race]
-
-        highest_qualified = Difficulty.Easy
-        for diff in self.DIFFICULTY_LADDER:
-            if diff not in race_stats:
-                # 아직 시도하지 않은 난이도면 이전 난이도가 90% 넘었는지 확인
-                prev_diff = self._get_previous_difficulty(diff)
-                if prev_diff and prev_diff in race_stats:
-                    prev_stats = race_stats[prev_diff]
-                    total = prev_stats["wins"] + prev_stats["losses"]
-                    if total >= self.min_games_for_progression:
-                        win_rate = prev_stats["wins"] / total
-                        if win_rate >= self.win_rate_threshold:
-                            return diff
-                break
-            else:
-                stats = race_stats[diff]
-                total = stats["wins"] + stats["losses"]
-                if total >= self.min_games_for_progression:
-                    win_rate = stats["wins"] / total
-                    if win_rate < self.win_rate_threshold:
-                        return diff
-                    else:
-                        highest_qualified = diff
-
-        # 모든 난이도를 90% 이상으로 클리어했으면 다음 난이도
-        next_diff = self._get_next_difficulty(highest_qualified)
-        return next_diff if next_diff else highest_qualified
+    def is_complete(self, map_name: str, opponent_race: Race) -> bool:
+        return self._first_pending(map_name, opponent_race) is None
 
     def _get_previous_difficulty(self, current: Difficulty) -> Optional[Difficulty]:
         """이전 난이도 반환"""
@@ -247,13 +202,15 @@ class DifficultyProgression:
                 stats = race_stats[diff]
                 wins = stats["wins"]
                 losses = stats["losses"]
-                total = wins + losses
+                ties = stats.get("ties", 0)
+                total = wins + losses + ties
                 win_rate = (wins / total * 100) if total > 0 else 0
-
-                status = "[OK]" if win_rate >= self.win_rate_threshold * 100 else "[~]"
+                recent = stats.get("recent", "")
+                status = "[OK]" if _qualified(stats) else "[~]"
                 lines.append(
-                    f"  {status} {diff.name:15s}: {wins:3d}W / {losses:3d}L "
-                    f"= {win_rate:5.1f}% ({total} games)"
+                    f"  {status} {diff.name:15s}: {wins:3d}W / {losses:3d}L / {ties:3d}T "
+                    f"= {win_rate:5.1f}% ({total} games), "
+                    f"recent {recent.count('W')}/{len(recent)} wins"
                 )
 
         lines.append(f"{'='*70}\n")
