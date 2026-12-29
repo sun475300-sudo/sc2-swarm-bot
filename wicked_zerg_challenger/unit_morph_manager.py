@@ -21,6 +21,7 @@ except ImportError:
     UnitTypeId = None
     AbilityId = None
 
+from unit_authority_manager import can_join_combat
 from utils.logger import get_logger
 
 
@@ -212,7 +213,7 @@ class UnitMorphManager:
     async def _morph_ravagers(
         self, enemy_race: str, iteration: int, dynamic_ratios: dict = None
     ):
-        """바퀴 -> 파멸충 변태"""
+        """바퀴 -> 궤멸충 변태"""
         # 쿨다운 체크 (15초마다)
         if self.bot.time - self.last_ravager_morph < 15:
             return
@@ -235,42 +236,58 @@ class UnitMorphManager:
         )
         target_ratio = ratios["ravager_ratio"]
 
-        total_roaches = roaches.amount + ravagers.amount
-        if total_roaches < 5:  # 최소 5마리 이상일 때만 변태
-            return
-
-        current_ratio = ravagers.amount / total_roaches
-
-        # 파멸충이 부족하면 변태
-        if current_ratio < target_ratio:
-            target_ravagers = int(total_roaches * target_ratio)
-            morphs_needed = target_ravagers - ravagers.amount
-
-            if morphs_needed <= 0:
+        committed = ravagers.amount + self.bot.units(UnitTypeId.RAVAGERCOCOON).amount
+        total_roaches = roaches.amount + committed
+        if total_roaches < 5:
+            if committed or target_ratio <= 0 or not self._sees_tank():
                 return
+            morphs_needed = 1
+        else:
+            morphs_needed = min(4, int(total_roaches * target_ratio) - committed)
 
-            # 최대 4마리씩 변태
-            morphs_needed = min(morphs_needed, 4)
-
-            # 자원 확인
-            if not self.bot.can_afford(UnitTypeId.RAVAGER):
-                return
-
-            # 변태 실행
-            morphed = 0
-            for roach in roaches[:morphs_needed]:
-                if self.bot.can_afford(UnitTypeId.RAVAGER):
-                    try:
-                        self.bot.do(roach(AbilityId.MORPHTORAVAGER_RAVAGER))
-                        morphed += 1
-                    except Exception:
-                        continue
-
-            if morphed > 0:
-                self.last_ravager_morph = self.bot.time
-                self.logger.info(
-                    f"[{int(self.bot.time)}s] Morphed {morphed} Ravagers (target ratio: {target_ratio:.1%})"
+        morphed = 0
+        for roach in roaches:
+            if morphed >= morphs_needed or not self.bot.can_afford(UnitTypeId.RAVAGER):
+                break
+            if not can_join_combat(self.bot, roach.tag):
+                continue
+            if total_roaches < 5 and self._under_fire(roach):
+                continue
+            try:
+                action = roach(
+                    AbilityId.MORPHTORAVAGER_RAVAGER,
+                    subtract_cost=True,
+                    subtract_supply=True,
                 )
+                accepted = (
+                    action
+                    if isinstance(action, bool)
+                    else self.bot.do(action, subtract_cost=True, subtract_supply=True)
+                )
+            except (AttributeError, TypeError, ValueError, RuntimeError):
+                continue
+            if accepted is False:
+                break
+            morphed += 1
+
+        if morphed:
+            self.last_ravager_morph = self.bot.time
+            self.logger.info(
+                f"[{int(self.bot.time)}s] Morphed {morphed} Ravagers (target ratio: {target_ratio:.1%})"
+            )
+
+    def _sees_tank(self) -> bool:
+        return any(
+            unit.type_id in {UnitTypeId.SIEGETANK, UnitTypeId.SIEGETANKSIEGED}
+            and getattr(unit, "is_visible", True)
+            for unit in self.bot.enemy_units
+        )
+
+    def _under_fire(self, roach) -> bool:
+        return any(
+            getattr(enemy, "can_attack_ground", False) and enemy.target_in_range(roach)
+            for enemy in self.bot.enemy_units
+        )
 
     async def _morph_lurkers(
         self, enemy_race: str, iteration: int, dynamic_ratios: dict = None

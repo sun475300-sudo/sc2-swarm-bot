@@ -5,12 +5,16 @@ import os
 import sys
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from build_order_system import ZVT_BUILDS, BuildOrderSystem, BuildOrderType, UnitTypeId
 from combat.micro_combat import ZvTMicroAdjustments
+from sc2.ids.ability_id import AbilityId
+from sc2.units import Units
 from scouting_system import ZVT_SCOUT_PRIORITIES, ZvTScoutingSystem
+from unit_morph_manager import UnitMorphManager
 from strategy_manager import (
     ZVT_COMPOSITION_TIMELINE,
     EnemyRace,
@@ -89,7 +93,7 @@ class FakeUnit:
     def move(self, target):
         return ("move", self.tag, target)
 
-    def __call__(self, ability, target=None):
+    def __call__(self, ability, target=None, *, subtract_cost=False, subtract_supply=False):
         return ("ability", self.tag, ability, target)
 
 
@@ -168,6 +172,103 @@ class TestZvTCompositionTimeline(unittest.TestCase):
         self.assertIn("early", ZVT_COMPOSITION_TIMELINE)
         self.assertIn("mid", ZVT_COMPOSITION_TIMELINE)
         self.assertIn("late", ZVT_COMPOSITION_TIMELINE)
+
+
+class TestRavagerResponse(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot = FakeBot()
+        self.bot.time = 738.0
+        self.bot.enemy_units = [
+            FakeUnit(100, UnitTypeId.SIEGETANK, Point(45, 45)),
+            FakeUnit(101, UnitTypeId.SIEGETANKSIEGED, Point(50, 50)),
+        ]
+        self.roaches = [
+            FakeUnit(tag, UnitTypeId.ROACH, Point(tag, 0)) for tag in (1, 2)
+        ]
+        self.units = list(self.roaches)
+        self.bot.units = lambda kind: Units(
+            [u for u in self.units if u.type_id == kind], self.bot
+        )
+        self.bot.structures = Mock()
+        self.bot.structures.return_value.ready.exists = True
+        self.bot.can_afford = Mock(return_value=True)
+        self.bot.do = Mock(return_value=True)
+        self.manager = UnitMorphManager(self.bot)
+
+    async def morph(self):
+        await self.manager._morph_ravagers("Terran", 4400)
+
+    async def test_first_ravager_against_visible_tank_before_five_roaches(self):
+        for tank in self.bot.enemy_units:
+            with self.subTest(tank=tank.type_id):
+                self.bot.enemy_units = [tank]
+                self.manager = UnitMorphManager(self.bot)
+                self.bot.do.reset_mock()
+                await self.morph()
+                self.bot.do.assert_called_once()
+                action = self.bot.do.call_args.args[0]
+                self.assertEqual(action[2], AbilityId.MORPHTORAVAGER_RAVAGER)
+                self.assertEqual(self.manager.last_ravager_morph, self.bot.time)
+                await self.morph()
+                self.bot.do.assert_called_once()
+
+    async def test_small_group_waits_without_confirmed_tank(self):
+        self.bot.enemy_units[0].is_visible = False
+        self.bot.enemy_units[1].type_id = UnitTypeId.MARINE
+        await self.morph()
+        self.bot.do.assert_not_called()
+
+    async def test_existing_ravager_or_cocoon_covers_first_morph(self):
+        for kind in (UnitTypeId.RAVAGER, UnitTypeId.RAVAGERCOCOON):
+            with self.subTest(kind=kind):
+                self.units = self.roaches + [FakeUnit(9, kind, Point(0, 0))]
+                await self.morph()
+                self.bot.do.assert_not_called()
+
+    async def test_retreat_and_resources_take_priority_over_morph(self):
+        self.bot.combat = SimpleNamespace(retreating_tags={1, 2})
+        await self.morph()
+        self.bot.do.assert_not_called()
+        self.bot.combat.retreating_tags.remove(2)
+        self.bot.can_afford.return_value = False
+        await self.morph()
+        self.bot.do.assert_not_called()
+        self.bot.can_afford.return_value = True
+        await self.morph()
+        self.bot.do.assert_called_once()
+        self.assertEqual(self.bot.do.call_args.args[0][1], 2)
+
+    async def test_first_morph_avoids_roach_in_range_of_a_tank(self):
+        tank = self.bot.enemy_units[1]
+        tank.can_attack_ground = True
+        tank.target_in_range = lambda roach: roach.tag == 1
+        await self.morph()
+        self.bot.do.assert_called_once()
+        self.assertEqual(self.bot.do.call_args.args[0][1], 2)
+
+    async def test_normal_group_keeps_ratio_and_counts_cocoons(self):
+        self.bot.enemy_units = []
+        self.units = [FakeUnit(i, UnitTypeId.ROACH, Point(i, 0)) for i in range(9)]
+        self.units.append(FakeUnit(10, UnitTypeId.RAVAGERCOCOON, Point(0, 0)))
+        await self.morph()
+        self.assertEqual(self.bot.do.call_count, 2)
+
+    async def test_auto_submitted_morph_is_not_sent_twice(self):
+        roach = Mock(tag=7, type_id=UnitTypeId.ROACH, return_value=True)
+        self.units = [roach]
+        await self.morph()
+        roach.assert_called_once_with(
+            AbilityId.MORPHTORAVAGER_RAVAGER, subtract_cost=True, subtract_supply=True
+        )
+        self.bot.do.assert_not_called()
+        self.assertEqual(self.manager.last_ravager_morph, self.bot.time)
+
+    async def test_rejected_morph_does_not_start_cooldown(self):
+        self.units = [FakeUnit(i, UnitTypeId.ROACH, Point(i, 0)) for i in range(5)]
+        self.bot.do.return_value = False
+        await self.morph()
+        self.bot.do.assert_called_once()
+        self.assertEqual(self.manager.last_ravager_morph, 0)
 
 
 class TestZvTMicroAdjustments(unittest.TestCase):
