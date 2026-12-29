@@ -55,10 +55,11 @@ class PoolPressure:
                 )
             return
 
+        pool_ready = bool(pools.ready)
         queens = b.units(Unit.QUEEN)
         self._inject(queens)
         if (
-            pools.ready
+            pool_ready
             and b.time > 65
             and not queens
             and not b.already_pending(Unit.QUEEN)
@@ -69,7 +70,9 @@ class PoolPressure:
                 if b.units(Unit.ZERGLING).amount >= 6 and b.minerals < 150:
                     return
 
-        self._train_larvae(bool(pools.ready))
+        self._train_larvae(pool_ready)
+        if b.enemy_race == Race.Protoss and not pool_ready:
+            return
         if (
             b.minerals >= 340
             and b.townhalls.amount < 3

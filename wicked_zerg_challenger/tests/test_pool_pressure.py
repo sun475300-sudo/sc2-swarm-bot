@@ -173,3 +173,63 @@ async def test_pressure_hands_control_back_after_opening(bot):
     bot.time = 540
     assert await PoolPressure(bot).on_step() is False
     assert all(not u.train.called for u in bot.larva)
+
+
+@pytest.mark.asyncio
+async def test_first_expansion_cannot_spend_the_opening_army_budget(bot):
+    bot.enemy_race = Race.Protoss
+    bot.time = 62
+    bot.minerals = 350
+    pool = bot.structures.first
+    pool.is_ready = False
+    pressure = PoolPressure(bot)
+    await pressure.on_step()
+    bot.expand_now.assert_not_awaited()
+    assert not any(u.train.called for u in bot.larva)
+
+    pool.is_ready = True
+    bot.time = 67
+    bot.minerals = 400
+
+    def reserve(kind):
+        bot.minerals -= {Unit.ZERGLING: 50, Unit.QUEEN: 150}[kind]
+        return True
+
+    bot.townhalls.first.train.side_effect = reserve
+    bot.larva = Units(bot.larva[:3], bot)
+    for larva in bot.larva:
+        larva.train.side_effect = reserve
+    await pressure.on_step()
+    bot.townhalls.first.train.assert_called_once_with(Unit.QUEEN)
+    for larva in bot.larva:
+        larva.train.assert_called_once_with(Unit.ZERGLING)
+    assert bot.minerals == 100
+    bot.expand_now.assert_not_awaited()
+
+    bot.townhalls.first.is_idle = False
+    bot.larva.clear()
+    bot.minerals = 350
+    await pressure.on_step()
+    bot.expand_now.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_pool_builder_on_the_way_keeps_the_same_reserve(bot):
+    bot.enemy_race = Race.Protoss
+    bot.minerals = 350
+    bot.structures.clear()
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.SPAWNINGPOOL)
+    await PoolPressure(bot).on_step()
+    bot.build.assert_not_awaited()
+    bot.expand_now.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("race", [Race.Zerg, Race.Terran])
+async def test_other_openings_keep_their_first_expansion_timing(bot, race):
+    bot.enemy_race = race
+    bot.time = 62
+    bot.minerals = 350
+    bot.structures.first.is_ready = False
+    await PoolPressure(bot).on_step()
+    bot.expand_now.assert_awaited_once()
