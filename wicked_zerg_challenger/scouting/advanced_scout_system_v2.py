@@ -46,7 +46,7 @@ except ImportError:
         pass
 
 
-from unit_authority_manager import AuthorityLevel
+from unit_authority_manager import SCOUT_LING_LIMIT, AuthorityLevel
 
 # 백과사전 임포트 (상성 데이터 활용)
 try:
@@ -71,7 +71,7 @@ except ImportError:
 
 class AdvancedScoutingSystemV2:
     AUTHORITY_NAME = "AdvancedScoutingV2"
-    MAX_ZERGLING_PATROLS = 2
+    MAX_ZERGLING_PATROLS = SCOUT_LING_LIMIT
     # 목표에 닿지 못한 정찰이 자리를 계속 차지하지 않도록 하는 제한 시간(초)
     SCOUT_TIMEOUT = {"ZERGLING": 120.0, "DRONE": 120.0}
     DEFAULT_SCOUT_TIMEOUT = 240.0
@@ -398,6 +398,27 @@ class AdvancedScoutingSystemV2:
             return False
         return not self._scout_is_threatened(unit)
 
+    def _has_free_ling_slot(self) -> bool:
+        authority = getattr(self.bot, "unit_authority", None)
+        return not authority or authority.has_free_scout_ling_slot()
+
+    def _borrow_patrol_ling(self, target: Point2) -> Optional[Unit]:
+        """
+        전용 저글링이 모두 배정됐으면 순찰 중인 한 마리를 정찰로 돌린다.
+
+        동시에 한 마리만 돌려 나머지는 순찰을 계속하고, 정찰이 끝나면 순찰로 다시 뽑힌다.
+        """
+        if self._count_scouts("ZERGLING"):
+            return None
+        patrols = [
+            unit
+            for tag, info in self.active_scouts.items()
+            if info.get("label") == "zergling_patrol"
+            and (unit := self.bot.units.find_by_tag(tag))
+            and not self._scout_is_threatened(unit)
+        ]
+        return min(patrols, key=lambda u: u.distance_to(target), default=None)
+
     def _enemy_can_drop(self) -> bool:
         race = getattr(self.bot, "enemy_race", None)
         name = str(getattr(race, "name", race)).upper()
@@ -421,6 +442,8 @@ class AdvancedScoutingSystemV2:
                 return False
         elif force_unit_type == UnitTypeId.ZERGLING:
             if self._count_scouts("ZERGLING", "patrol") >= self.MAX_ZERGLING_PATROLS:
+                return False
+            if not self._has_free_ling_slot():
                 return False
 
         label = None
@@ -462,6 +485,9 @@ class AdvancedScoutingSystemV2:
 
         # 정찰 명령
         if self._request_authority(scout_unit):
+            if self.roadmap_scouting:
+                # 순찰에서 돌려 쓴 저글링에 순찰 명령이 겹치지 않게 한다
+                self.roadmap_scouting.release_scout(scout_unit.tag)
             self.bot.do(scout_unit.move(target))
             self.active_scouts[scout_unit.tag] = {
                 "type": scout_unit.type_id.name,
@@ -679,8 +705,11 @@ class AdvancedScoutingSystemV2:
                 return overseers.closest_to(target)
 
         # 2. 저글링 (빠른 기동성)
-        active_lings = self._count_scouts("ZERGLING")
-        if active_lings < self.MAX_SCOUTS["ZERGLING"]:
+        if not self._has_free_ling_slot():
+            patrol_ling = self._borrow_patrol_ling(target)
+            if patrol_ling:
+                return patrol_ling
+        elif self._count_scouts("ZERGLING") < self.MAX_SCOUTS["ZERGLING"]:
             zerglings = self.bot.units(UnitTypeId.ZERGLING).filter(
                 lambda u: not u.is_burrowed and self._can_scout(u)
             )
@@ -1102,6 +1131,8 @@ class AdvancedScoutingSystemV2:
                 return False
 
         # 유닛 선택
+        if unit_type == UnitTypeId.ZERGLING and not self._has_free_ling_slot():
+            return False
         available = self.bot.units(unit_type).filter(self._can_scout)
         # 오버로드는 다른 시스템이 관리하지 않는 것만
         if unit_type == UnitTypeId.OVERLORD:
@@ -1160,6 +1191,8 @@ class AdvancedScoutingSystemV2:
                 continue
 
             # 저글링 파견
+            if not self._has_free_ling_slot():
+                break
             zerglings = self.bot.units(UnitTypeId.ZERGLING).filter(
                 lambda u: not u.is_burrowed and self._can_scout(u)
             )
@@ -1216,9 +1249,7 @@ class AdvancedScoutingSystemV2:
             if already_watched:
                 continue
 
-            overlords = self.bot.units(UnitTypeId.OVERLORD).idle.filter(
-                self._can_scout
-            )
+            overlords = self.bot.units(UnitTypeId.OVERLORD).idle.filter(self._can_scout)
             if not self._has_units(overlords):
                 break
 
