@@ -65,7 +65,7 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 
 | 검증 항목 | 결과 | 대상 커밋 · 한국 시간 |
 |:---|:---|:---|
-| 봇·도구 테스트 | 1,476 통과 · 0 실패 · 0 오류 · 0 건너뜀 (총 1,476건) | [`a5e73da7f76c`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a5e73da7f76c42cc0a7ddc60a94f6f001e181a23) · 2026-12-29 14:13 |
+| 봇·도구 테스트 | 1,480 통과 · 0 실패 · 0 오류 · 0 건너뜀 (총 1,480건) | [`64be1291ad6d`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/64be1291ad6d089c8d2e8d3fa0ce8f64fdf7071a) · 2026-12-29 14:16 |
 | 실제 SC2 경기 (이전 커밋) | 2경기 완료 · 0승 2패 0무 · 오류 0건 | [`bd53ff3cc53f`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/bd53ff3cc53f7e2c2ce4cbb95f4cc0e1fa808a8b) · 2026-12-29 13:02 |
 
 경기 실행 완료 · 승률 기준 미설정 · 이 표본의 승률 0.0%
