@@ -45,6 +45,18 @@ pnpm test
 
 ## 실제 경기 검증
 
+### 난이도별 100경기
+
+[8단계 시험 계획](docs/SC2_DIFFICULTY_PLAN.md)에 따라 **Medium부터 CheatInsane까지** 한 단계씩 진행합니다. 각 난이도에서 완료한 100경기 중 80승 이상이면 통과합니다. 무승부는 승률 분모에 포함합니다.
+
+```bash
+python wicked_zerg_challenger/run_training_loop.py --workers 4 --through Medium
+```
+
+기본 설정은 `AbyssalReefLE`에서 `pool-pressure` 오프닝으로 테란·저그·프로토스를 상대합니다. `--through Medium`을 빼면 검증된 기록을 이어서 다음 단계까지 진행합니다. [시작과 재개](docs/README.md#난이도별-100경기-검증)에서 버전 고정과 오류 복구 방법을 확인하세요.
+
+### 테란전 한 경기
+
 [엔진과 맵 준비](docs/README.md#엔진과-맵-준비) 후 저장소 최상위 폴더에서 실행하세요.
 보통(Medium) 난이도의 테란 AI와 한 경기를 치릅니다.
 대전 조건만 미리 보려면 명령 끝에 `--dry-run`을 붙이세요.
@@ -61,6 +73,10 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 
 ## 현재 상태
 
+**[단계별 실제 성적](docs/reports/sc2-difficulty.md)**에서 난이도별 결과, 종족별 승수, 실패한 시도와 사용한 봇 버전을 확인하세요.
+
+### 자동 검사와 초기 테란전 기록
+
 <!-- VERIFIED-STATUS:START -->
 
 | 검증 항목 | 결과 | 대상 커밋 · 한국 시간 |
@@ -72,13 +88,12 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 
 <!-- VERIFIED-STATUS:END -->
 
-[자동 테스트](data/reports/readiness.json)와 [최근 테란전 두 경기](data/reports/medium-terran.json)는 각각 표에 표시한 버전의 기록입니다.
+[자동 테스트](data/reports/readiness.json)와 [초기 테란전 두 경기](data/reports/medium-terran.json)는 각각 표에 표시한 버전의 기록입니다.
 [첫 테란전](docs/reports/2026-12-29-terran.md)에서 늦어졌던 첫 확장은 [정찰 오판을 수정](docs/reports/2026-12-29-scout.md)한 뒤 40.09초 빨라졌습니다.
 [일꾼 대피 방법을 바꾼 뒤](docs/reports/2026-12-29-workers.md)에는 두 시드 모두 10분 시점에 일하는 일꾼이 늘었지만, 전적은 1승 1패에서 2패로 바뀌었습니다.
-[전차 대응과 진형·정찰 수정 후](docs/reports/2026-12-29-tanks.md)에는 두 경기 모두 궤멸충을 생산했지만 패했습니다. 시드 0에서 공성 전차에 일꾼 29기를 약 31초 만에 잃은 구간을 다음에 점검합니다.
+[전차 대응과 진형·정찰 수정 후](docs/reports/2026-12-29-tanks.md)에는 두 경기 모두 궤멸충을 생산했지만 패했습니다. 시드 0에서 공성 전차에 일꾼 29기를 약 31초 만에 잃었습니다. 이 두 경기는 단계별 100경기 표본에서 제외합니다.
 
-목표는 **보통 난이도 내장 AI 상대 승률 90% 이상**과 [AI Arena](https://aiarena.net) 출전입니다.
-버전별 두 경기로는 승률을 판단하기 어려워 [종족별로 30경기씩](ROADMAP.md#남은-일) 치를 계획입니다.
+내장 AI 검증과 [AI Arena](https://aiarena.net) 출전 준비는 [로드맵](ROADMAP.md#남은-일)에서 따로 관리합니다.
 
 ## 어떻게 동작하나요?
 

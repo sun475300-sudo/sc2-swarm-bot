@@ -59,7 +59,7 @@ The replay is saved to `test_results/replays/game_0001.SC2Replay`.
 
 If detection fails, set `SC2PATH` to the game directory containing `Versions` and `Maps`. On Linux, the engine may look for lowercase `maps`. See the [Linux setup](docs/README.md#linux에서-맵을-찾지-못할-때).
 
-For a series, change `--games` and set `--min-win-rate 90` to enforce a 90% target. Ties count as completed games. Execution errors fail the run.
+For a standalone diagnostic, change `--games` and set `--min-win-rate 80` to check an 80% target. Diagnostic matches are excluded from stage results. Ties count as completed games. Execution errors fail the run.
 
 | Option | Meaning |
 | --- | --- |
@@ -74,13 +74,21 @@ For a series, change `--games` and set `--min-win-rate 90` to enforce a 90% targ
 
 ## Current status
 
+See the [stage results](docs/reports/sc2-difficulty.md) and [evaluation plan](docs/SC2_DIFFICULTY_PLAN.md). Each stage requires 80 wins in 100 completed matches against the built-in AI. The evaluation starts at Medium, advances one level at a time, and ends after a passing CheatInsane sample. Draws count toward the 100 games. The race schedule rotates the extra match among Terran, Zerg and Protoss.
+
+```bash
+python wicked_zerg_challenger/run_training_loop.py --workers 4 --through Medium
+```
+
+Run again without `--through Medium` to resume. The evaluation uses the `pool-pressure` opening on AbyssalReefLE. Use `--audit-only` to verify saved results without starting a game. The table below lists automated checks and earlier two-game comparisons.
+
 | Evidence | What it shows |
 | --- | --- |
 | [Automated checks](README.md#현재-상태) · [JSON](data/reports/readiness.json) | GitHub Actions checks the code and builds the competition package. Each result identifies the revision tested. |
 | [First match](docs/reports/2026-12-29-terran.md) · [Scouting](docs/reports/2026-12-29-scout.md) · [Worker defense](docs/reports/2026-12-29-workers.md) | The worker evacuation revision had more active workers at 10 minutes in both seeds. It lost both games. The previous revision won one of two. |
-| [Siege tanks and scouting](docs/reports/2026-12-29-tanks.md) · [Latest match data](data/reports/medium-terran.json) | The latest bot produced Ravagers in both games against Medium Terran on Abyssal Reef LE. It lost both games. In seed 0, sieged tanks killed 29 Drones in about 31 seconds. |
+| [Siege tanks and scouting](docs/reports/2026-12-29-tanks.md) · [Early two-game sample](data/reports/medium-terran.json) | Revision `bd53ff3` produced Ravagers in both games against Medium Terran on Abyssal Reef LE. It lost both games. In seed 0, sieged tanks killed 29 Drones in about 31 seconds. |
 
-The [roadmap](ROADMAP.md) targets a win rate of at least 90% against the built-in Medium AI and participation in [AI Arena](https://aiarena.net). Two matches per revision are too small a sample to assess that target. The next evaluation calls for [30 games per opposing race](ROADMAP.md#남은-일).
+The [roadmap](ROADMAP.md) tracks built-in AI testing and preparation for [AI Arena](https://aiarena.net) separately. Earlier diagnostic matches do not count toward stage promotion.
 
 ## How does it work?
 

@@ -6,8 +6,8 @@
 | 할 일 | 문서와 파일 |
 | --- | --- |
 | 내장 AI와 대전하기 | [엔진과 맵 준비](#엔진과-맵-준비) · [한 경기 실행](#한-경기-실행) · [여러 경기 실행](#여러-경기-실행과-승률-판정) |
-| 중간 난이도부터 100경기씩 검증하기 | [8단계 시험 계획과 승급 기준](SC2_DIFFICULTY_PLAN.md) · [시작과 재개](#난이도별-100경기-검증) |
-| 승패와 승률 확인하기 | [결과 JSON 읽기](#결과-json-읽기) · [최근 테란전 원자료](../data/reports/medium-terran.json) |
+| 중간 난이도부터 100경기씩 검증하기 | [8단계 시험 계획과 승급 기준](SC2_DIFFICULTY_PLAN.md) · [시작과 재개](#난이도별-100경기-검증) · [실제 결과](reports/sc2-difficulty.md) |
+| 승패와 승률 확인하기 | [결과 JSON 읽기](#결과-json-읽기) · [초기 테란전 원자료](../data/reports/medium-terran.json) |
 | 테란전 비교하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [일꾼 대피와 전차 피해](reports/2026-12-29-workers.md) · [궤멸충 생산과 여왕 명령](reports/2026-12-29-tanks.md) |
 | 자동 테스트 결과 확인하기 | [검사 대상과 결과](../data/reports/readiness.json) · [README 상태표](../README.md#현재-상태) |
 | 초반 운영 살펴보기 | [Atlas 관찰 기준](ATLAS.md) · [경기별 측정값](atlas-observations.csv) · [오프닝 코드](../wicked_zerg_challenger/strategy/atlas_opening.py) |
@@ -57,21 +57,23 @@ python wicked_zerg_challenger/run_single_game.py --map AbyssalReefLE --enemy-rac
 
 ## 여러 경기 실행과 승률 판정
 
-**테란전 10경기에서 승률 90% 이상인지 확인하기**
+아래 두 예시는 단독 진단용입니다. 난이도 승급은 [100경기 검증 실행기](#난이도별-100경기-검증)에서만 판정합니다.
+
+**테란전 10경기에서 승률 80% 이상인지 확인하기**
 
 먼저 `--dry-run`으로 대전 순서와 맵 이름을 확인합니다.
 이 단계에서는 게임을 실행하거나 결과를 저장하지 않습니다.
 
 ```bash
-python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --games 10 --min-win-rate 90 --output test_results/medium-terran.json --dry-run
+python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --games 10 --min-win-rate 80 --output test_results/medium-terran.json --dry-run
 ```
 
 실제 측정 시 `--dry-run`을 뺍니다.
-10경기를 모두 오류 없이 마치고 9승 이상을 거두면 통과합니다.
+10경기를 모두 오류 없이 마치고 8승 이상을 거두면 통과합니다.
 
 **종족별로 30경기씩 기록하기**
 
-[로드맵](../ROADMAP.md)의 종족별 30경기를 한 번에 실행하려면 `--opponent`를 생략합니다.
+종족별로 30경기를 한 번에 실행하려면 `--opponent`를 생략합니다.
 총 90경기를 실행하므로 먼저 한 경기로 환경을 확인하세요.
 이 예시는 승률을 기록하되 합격 기준은 적용하지 않습니다.
 
