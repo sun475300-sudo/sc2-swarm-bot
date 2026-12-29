@@ -117,6 +117,150 @@ class FakeBot:
         self.actions.append(action)
 
 
+class TestHarassmentMission(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot = FakeBot()
+        self.bot.time = 320
+        self.bot.state = SimpleNamespace(dead_units=set())
+        self.bot.townhalls.extend(
+            FakeUnit(tag, UnitTypeId.HATCHERY, Point2((50, 50 + tag))) for tag in (2, 3)
+        )
+        self.ling = FakeUnit(40, UnitTypeId.ZERGLING, Point2((95, 95)), True)
+        self.bot.units.append(self.ling)
+        self.manager = CombatManager(self.bot)
+        self.manager.harass_units = {40}
+        self.manager.creep_denial = None
+
+    async def test_lost_vision_is_not_a_worker_kill(self):
+        self.bot.enemy_units.extend(
+            FakeUnit(tag, UnitTypeId.SCV, Point2((96, 98))) for tag in (300, 301, 302)
+        )
+        await self.manager.manage_harass_units(22)
+        self.bot.enemy_units.clear()
+        self.bot.actions.clear()
+        await self.manager.manage_harass_units(23)
+        self.assertEqual(self.manager.harass_kill_count, 0)
+        self.assertEqual(self.manager.harass_returning_units, set())
+        self.assertEqual(
+            self.bot.actions, [("attack", 40, self.bot.enemy_start_locations[0])]
+        )
+
+    async def test_only_confirmed_local_worker_deaths_count(self):
+        self.bot.enemy_units.extend(
+            [
+                FakeUnit(300, UnitTypeId.SCV, Point2((96, 98))),
+                FakeUnit(301, UnitTypeId.DRONE, Point2((5, 5))),
+                FakeUnit(302, UnitTypeId.MARINE, Point2((96, 99)), True),
+            ]
+        )
+        await self.manager.manage_harass_units(22)
+        self.bot.enemy_units.clear()
+        self.bot.state.dead_units = {300, 301, 302}
+        await self.manager.manage_harass_units(23)
+        await self.manager.manage_harass_units(24)
+        self.assertEqual(self.manager.harass_kill_count, 1)
+
+    async def test_early_harassers_do_not_receive_main_army_orders(self):
+        await self.manager.manage_harass_units(22)
+        self.assertFalse(self.manager._available_for_attack([self.ling]))
+
+    async def test_returning_harassers_keep_retreat_order_until_home(self):
+        self.manager.harass_returning_units.add(self.ling.tag)
+        await self.manager.manage_harass_units(22)
+        self.assertEqual(
+            self.bot.actions, [("move", 40, self.bot.townhalls[-1].position)]
+        )
+        self.assertFalse(self.manager._available_for_attack([self.ling]))
+        self.ling.position = self.bot.start_location
+        await self.manager.manage_harass_units(23)
+        self.assertEqual(self.manager._available_for_attack([self.ling]), [self.ling])
+
+    async def test_mission_expires_after_the_early_window(self):
+        self.bot.time = 421
+        await self.manager.manage_harass_units(22)
+        self.assertEqual(
+            self.bot.actions, [("move", 40, self.bot.townhalls[-1].position)]
+        )
+
+    async def test_visible_ground_defenders_send_the_ling_home(self):
+        self.bot.enemy_units.extend(
+            FakeUnit(tag, UnitTypeId.MARINE, Point2((96, 98)), True)
+            for tag in (300, 301, 302)
+        )
+        await self.manager.manage_harass_units(22)
+        self.assertEqual(
+            self.bot.actions, [("move", 40, self.bot.townhalls[-1].position)]
+        )
+        self.assertIn(40, self.manager.harass_returning_units)
+
+    async def test_harassment_yields_to_an_assigned_defender(self):
+        self.bot.blackboard = {"defense_unit_tags": {40}}
+        await self.manager.manage_harass_units(22)
+        self.assertFalse(self.bot.actions)
+        self.assertFalse(self.manager.harass_units)
+
+    async def test_harasser_advances_without_ignoring_intervening_enemies(self):
+        self.ling.position = Point2((65, 65))
+        await self.manager.manage_harass_units(22)
+        self.assertEqual(
+            self.bot.actions, [("attack", 40, self.bot.enemy_start_locations[0])]
+        )
+
+    async def test_confirmed_attack_order_is_not_reissued_until_target_changes(self):
+        self.ling.is_attacking = True
+        self.ling.order_target = self.bot.enemy_start_locations[0]
+        await self.manager.manage_harass_units(22)
+        self.assertFalse(self.bot.actions)
+        self.bot.enemy_units.append(FakeUnit(300, UnitTypeId.SCV, Point2((96, 96))))
+        await self.manager.manage_harass_units(23)
+        self.assertEqual(self.bot.actions, [("attack", 40, 300)])
+
+    async def test_confirmed_return_is_not_reissued_unless_home_changes(self):
+        self.manager.harass_returning_units.add(40)
+        self.ling.is_moving = True
+        self.ling.order_target = self.bot.townhalls[-1].position
+        await self.manager.manage_harass_units(22)
+        self.assertFalse(self.bot.actions)
+        self.bot.townhalls.pop()
+        await self.manager.manage_harass_units(23)
+        self.assertEqual(
+            self.bot.actions, [("move", 40, self.bot.townhalls[-1].position)]
+        )
+
+    async def test_new_mission_leaves_reinforcements_and_uses_a_single_order_path(self):
+        self.manager.harass_units.clear()
+        self.manager._offensive_attack = AsyncMock()
+        self.bot.units.extend(
+            FakeUnit(tag, UnitTypeId.ZERGLING, Point2((55, 55)), True)
+            for tag in range(51, 61)
+        )
+        army = self.bot.units(UnitTypeId.ZERGLING)
+        await self.manager._execute_multitasking(army, [], self.bot.enemy_units, 22)
+        self.assertEqual(len(self.manager.harass_units), 6)
+        self.assertEqual(len(self.bot.actions), 6)
+        self.assertEqual(len(self.manager._available_for_attack(army)), 5)
+        self.assertEqual({a[1] for a in self.bot.actions}, self.manager.harass_units)
+
+    async def test_previous_scout_order_is_not_overwritten_in_same_observation(self):
+        self.bot.unit_tags_received_action = {40}
+        await self.manager.manage_harass_units(22)
+        self.assertFalse(self.bot.actions)
+
+    async def test_existing_mission_is_not_reassigned_to_a_second_squad(self):
+        self.bot.units.extend(
+            FakeUnit(tag, UnitTypeId.ZERGLING, Point2((55, 55)), True)
+            for tag in range(51, 59)
+        )
+        self.manager._offensive_attack = AsyncMock()
+        await self.manager.manage_harass_units(22)
+        army = self.manager._available_for_attack(self.bot.units(UnitTypeId.ZERGLING))
+        await self.manager._execute_multitasking(army, [], self.bot.enemy_units, 22)
+        self.assertEqual(self.manager.harass_units, {40})
+        self.assertEqual(
+            self.bot.actions, [("attack", 40, self.bot.enemy_start_locations[0])]
+        )
+
+
 class TestExpansionRaid(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.bot = FakeBot()
@@ -614,7 +758,8 @@ class TestWorkerHarassmentDefense(unittest.TestCase):
         ling = FakeUnit(40, UnitTypeId.ZERGLING, Point2((95, 95)), can_attack=True)
         bot.units = UnitSource([bot.queen, ling])
         bot.enemy_units = FakeUnits(
-            [FakeUnit(300, UnitTypeId.SCV, Point2((98, 98)), can_attack=False)]
+            FakeUnit(300 + i, UnitTypeId.SCV, Point2((98 + i, 98)), can_attack=False)
+            for i in range(3)
         )
         manager = CombatManager(bot)
         manager.harass_units = {ling.tag}
@@ -624,7 +769,7 @@ class TestWorkerHarassmentDefense(unittest.TestCase):
 
         bot.actions.clear()
         bot.enemy_units = FakeUnits()
-        manager._harass_last_enemy_workers = 3
+        bot.state = SimpleNamespace(dead_units={300, 301, 302})
         asyncio.run(manager.manage_harass_units(23))
 
         move_actions = [action for action in bot.actions if action[0] == "move"]

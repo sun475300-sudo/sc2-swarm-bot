@@ -47,6 +47,7 @@ from combat.base_defense import (
     worker_threats_near,
 )
 from combat.enemy_tracking import (
+    WORKER_TYPES,
     find_densest_enemy_position,
     get_anti_air_threats,
     raid_targets,
@@ -519,41 +520,19 @@ class CombatManager:
             except ImportError:
                 pass
 
-        # === TASK 2.3: * ULTRA-AGGRESSIVE Early Zergling Harass (1분-7분) * ===
-        game_time = getattr(self.bot, "time", 0)
-
-        # Check StrategyManager flag
-        strategy_active = False
-        if strategy:
-            strategy_active = getattr(strategy, "early_harassment_active", False)
-
-        # Trigger if time is right OR strategy manager requested it
-        if not macro_lock and ((60 <= game_time <= 420) or strategy_active):
-            try:
-                from sc2.ids.unit_typeid import UnitTypeId
-
-                zerglings = [
-                    u
-                    for u in army_units
-                    if hasattr(u, "type_id") and u.type_id == UnitTypeId.ZERGLING
-                ]
-                # * 저글링 6마리부터 하라스 시작 (더 빠른 압박)
-                if 6 <= len(zerglings) <= 24:
-                    harass_target = self._find_harass_target()
-                    if harass_target:
-                        # Priority 75 (더 높은 우선순위 - 일꾼 제거가 중요!)
-                        # Strategy requested it? Boost priority
-                        priority = 85 if strategy_active else 75
-                        tasks_to_execute.append(
-                            ("early_harass", harass_target, priority)
-                        )
-
-                        if strategy_active and iteration % 100 == 0:
-                            self.logger.info(
-                                f"[{int(game_time)}s] EARLY HARASS: StrategyManager triggered!"
-                            )
-            except ImportError:
-                pass
+        if (
+            not macro_lock
+            and not base_threat
+            and 60 <= game_time <= 420
+            and not self.harass_units
+            and self.harass_kill_count < 3
+        ):
+            lings = self._filter_units_by_type(army_units, ["ZERGLING"])
+            if 6 <= len(lings) <= 24 and self._get_enemy_base_location() is not None:
+                priority = (
+                    85 if getattr(strategy, "early_harassment_active", False) else 75
+                )
+                tasks_to_execute.append(("early_harass", None, priority))
 
         # === TASK 2.5: Counter Attack (after winning a battle) ===
         ground_army = self._filter_ground_units(army_units)
@@ -836,117 +815,17 @@ class CombatManager:
                             )
 
             elif task_name == "early_harass":
-                # Use zerglings for early harassment (Smart Worker Hunt)
-                # * With retreat logic and kill tracking *
-                try:
-                    from sc2.ids.unit_typeid import UnitTypeId
-
-                    harass_zerglings = [
-                        u
-                        for u in ground_army
-                        if u.tag in available_ground
-                        and hasattr(u, "type_id")
-                        and u.type_id == UnitTypeId.ZERGLING
-                    ]
-                    if harass_zerglings:
-                        self.harass_units.update(u.tag for u in harass_zerglings)
-
-                        # --- Kill tracking: snapshot enemy worker count ---
-                        if not hasattr(self, "_harass_worker_kills"):
-                            self._harass_worker_kills = 0
-                            self._harass_last_enemy_workers = None
-                            self._harass_retreating_tags = set()
-
-                        current_enemy_workers = (
-                            len(
-                                [
-                                    e
-                                    for e in enemy_units
-                                    if getattr(e.type_id, "name", "")
-                                    in ["SCV", "PROBE", "DRONE"]
-                                ]
-                            )
-                            if enemy_units
-                            else 0
-                        )
-                        if (
-                            self._harass_last_enemy_workers is not None
-                            and current_enemy_workers < self._harass_last_enemy_workers
-                        ):
-                            kills = (
-                                self._harass_last_enemy_workers - current_enemy_workers
-                            )
-                            self._harass_worker_kills += kills
-                            if iteration % 50 == 0:
-                                self.logger.info(
-                                    f"[EARLY HARASS] Worker kills tracked: +{kills} (total: {self._harass_worker_kills})"
-                                )
-                        self._harass_last_enemy_workers = current_enemy_workers
-
-                        # --- Retreat logic: low HP or enemy army nearby ---
-                        retreat_units = []
-                        fight_units = []
-                        # Clean dead tags from retreating set
-                        alive_tags = {u.tag for u in harass_zerglings}
-                        self._harass_retreating_tags &= alive_tags
-
-                        for u in harass_zerglings:
-                            # Already retreating? Keep retreating until safe
-                            if u.tag in self._harass_retreating_tags:
-                                if u.health_percentage > 0.5:
-                                    self._harass_retreating_tags.discard(u.tag)
-                                    fight_units.append(u)
-                                else:
-                                    retreat_units.append(u)
-                                continue
-                            # Low HP -> retreat
-                            if u.health_percentage < 0.30:
-                                self._harass_retreating_tags.add(u.tag)
-                                retreat_units.append(u)
-                                continue
-                            # Enemy army approaching (3+ combat units within 10 range)
-                            nearby_combat = [
-                                e
-                                for e in (enemy_units or [])
-                                if hasattr(e, "can_attack")
-                                and e.can_attack
-                                and getattr(e.type_id, "name", "")
-                                not in ["SCV", "PROBE", "DRONE", "MULE", "LARVA", "EGG"]
-                                and e.distance_to(u) < 10
-                            ]
-                            if len(nearby_combat) >= 3:
-                                self._harass_retreating_tags.add(u.tag)
-                                retreat_units.append(u)
-                                continue
-                            fight_units.append(u)
-
-                        # Retreat low-HP / threatened units to nearest base
-                        if retreat_units:
-                            await self._retreat_to_closest_base(retreat_units)
-                            if iteration % 50 == 0:
-                                self.logger.info(
-                                    f"[EARLY HARASS] {len(retreat_units)} zerglings retreating (low HP / enemy army)"
-                                )
-
-                        # Active harass units: attack workers or move to enemy base
-                        if fight_units:
-                            if self.micro_combat:
-                                self.micro_combat.harass_workers(
-                                    fight_units, enemy_units
-                                )
-                            else:
-                                # Fallback: move to target if no micro_combat
-                                for u in fight_units:
-                                    try:
-                                        self.bot.do(u.attack(target))
-                                    except (AttributeError, TypeError):
-                                        continue
-
-                        for u in harass_zerglings:
-                            available_ground.discard(u.tag)
-                except Exception as e:
-                    if iteration % 50 == 0:
-                        self.logger.warning(f"Early harass error: {e}")
+                raiders = [
+                    unit
+                    for unit in ground_army
+                    if unit.tag in available_ground
+                    and unit.type_id == UnitTypeId.ZERGLING
+                    and unit.health_percentage > 0.5
+                ]
+                if len(raiders) >= 6:
+                    self.harass_units.update(unit.tag for unit in raiders[:6])
+                    available_ground.difference_update(self.harass_units)
+                    await self.manage_harass_units(iteration)
 
             elif task_name == "early_pressure":
                 # * 초반 압박: 적 기지 공격 *
@@ -2785,166 +2664,6 @@ class CombatManager:
                     # Unit command failed
                     continue
 
-    async def _zergling_early_harass(self, zerglings, enemy_units, iteration: int):
-        """
-        초반 저글링 견제 로직 (1-7분)
-
-        게임 초반에 6-24 저글링으로 적 일꾼을 견제합니다.
-        HP 30% 이하 또는 적 방어 병력이 많으면 가장 가까운 기지로 후퇴합니다.
-        일꾼 처치를 추적합니다.
-        """
-        try:
-            pass
-        except ImportError:
-            return
-
-        game_time = getattr(self.bot, "time", 0)
-
-        # 게임 시간 확인 (1-7분)
-        if game_time < 60 or game_time > 420:
-            return
-
-        # 저글링 수 확인 (6-24기)
-        if len(zerglings) < 6 or len(zerglings) > 24:
-            return
-
-        # --- Initialize retreat tracking ---
-        if not hasattr(self, "_harass_retreating_tags"):
-            self._harass_retreating_tags = set()
-            self._harass_worker_kills = 0
-            self._harass_last_enemy_workers = None
-
-        # 견제 타겟 찾기 - fall back to enemy start location
-        harass_target = self._find_harass_target()
-        if not harass_target:
-            # Ensure units still move to enemy base even without visible target
-            if (
-                hasattr(self.bot, "enemy_start_locations")
-                and self.bot.enemy_start_locations
-            ):
-                harass_target = self.bot.enemy_start_locations[0]
-            else:
-                return
-
-        # --- HP-based retreat: split into retreat/fight groups ---
-        alive_tags = {u.tag for u in zerglings}
-        self._harass_retreating_tags &= alive_tags
-
-        retreat_units = []
-        fight_units = []
-
-        for ling in zerglings:
-            # Already retreating -> stay retreating until healed above 50%
-            if ling.tag in self._harass_retreating_tags:
-                if ling.health_percentage > 0.5:
-                    self._harass_retreating_tags.discard(ling.tag)
-                    fight_units.append(ling)
-                else:
-                    retreat_units.append(ling)
-                continue
-            # Low HP -> retreat
-            if ling.health_percentage < 0.30:
-                self._harass_retreating_tags.add(ling.tag)
-                retreat_units.append(ling)
-                continue
-            fight_units.append(ling)
-
-        # Retreat damaged units to nearest base
-        if retreat_units:
-            await self._retreat_to_closest_base(retreat_units)
-            if iteration % 50 == 0:
-                self.logger.info(
-                    f"[EARLY HARASS] [{int(game_time)}s] {len(retreat_units)} zerglings retreating (low HP)"
-                )
-
-        # If no fight-capable units left, skip the rest
-        if not fight_units:
-            return
-
-        # --- Worker kill tracking ---
-        current_enemy_workers = (
-            len(
-                [
-                    e
-                    for e in enemy_units
-                    if getattr(e.type_id, "name", "") in ["SCV", "PROBE", "DRONE"]
-                ]
-            )
-            if enemy_units
-            else 0
-        )
-        if (
-            self._harass_last_enemy_workers is not None
-            and current_enemy_workers < self._harass_last_enemy_workers
-        ):
-            kills = self._harass_last_enemy_workers - current_enemy_workers
-            self._harass_worker_kills += kills
-            if iteration % 50 == 0:
-                self.logger.info(
-                    f"[EARLY HARASS] Worker kills: +{kills} (total: {self._harass_worker_kills})"
-                )
-        self._harass_last_enemy_workers = current_enemy_workers
-
-        # 적 방어 병력 확인 (타겟 근처 15 거리)
-        if hasattr(enemy_units, "closer_than"):
-            nearby_enemies = enemy_units.closer_than(15, harass_target)
-            enemy_combat_units = [
-                e
-                for e in nearby_enemies
-                if hasattr(e, "can_attack")
-                and e.can_attack
-                and getattr(e.type_id, "name", "") not in ["SCV", "PROBE", "DRONE"]
-            ]
-        else:
-            enemy_combat_units = [
-                e
-                for e in enemy_units
-                if hasattr(e, "can_attack")
-                and e.can_attack
-                and getattr(e.type_id, "name", "") not in ["SCV", "PROBE", "DRONE"]
-                and e.distance_to(harass_target) < 15
-            ]
-
-        # 방어 병력이 3기 이상이면 전체 후퇴 (nearest base)
-        if len(enemy_combat_units) >= 3:
-            await self._retreat_to_closest_base(fight_units)
-            # Mark all as retreating
-            for u in fight_units:
-                self._harass_retreating_tags.add(u.tag)
-            if iteration % 50 == 0:
-                self.logger.info(
-                    f"[EARLY HARASS] [{int(game_time)}s] Zerglings retreating from {len(enemy_combat_units)} defenders"
-                )
-            return
-
-        # 일꾼 찾기
-        enemy_workers = [
-            e
-            for e in enemy_units
-            if getattr(e.type_id, "name", "") in ["SCV", "PROBE", "DRONE"]
-            and e.distance_to(harass_target) < 20
-        ]
-
-        if enemy_workers:
-            # 일꾼 공격
-            for ling in fight_units:
-                closest_worker = min(enemy_workers, key=lambda w: w.distance_to(ling))
-                try:
-                    self.bot.do(ling.attack(closest_worker))
-                except (AttributeError, TypeError):
-                    continue
-            if iteration % 50 == 0:
-                self.logger.info(
-                    f"[EARLY HARASS] [{int(game_time)}s] {len(fight_units)} Zerglings harassing workers (kills: {self._harass_worker_kills})"
-                )
-        else:
-            # 일꾼이 없으면 적 기지로 이동 (attack-move)
-            for ling in fight_units:
-                try:
-                    self.bot.do(ling.attack(harass_target))
-                except (AttributeError, TypeError):
-                    continue
-
     _unit_supply = staticmethod(unit_supply)
 
     def _combat_power(self, units) -> float:
@@ -3042,6 +2761,7 @@ class CombatManager:
         return self._filter_collection(
             units,
             lambda u: u.tag not in defenders
+            and u.tag not in self.harass_units
             and can_join_combat(self.bot, u.tag, self.retreating_tags),
         )
 
@@ -4182,100 +3902,99 @@ class CombatManager:
 
         self._worker_harass_defender_tags.difference_update(returned_tags)
 
-    async def manage_harass_units(self, iteration: int):
-        """
-        Ensure assigned harassment units reach the enemy base, target workers,
-        and return after enough damage or when badly hurt.
-        """
-        if not getattr(self, "harass_units", set()):
-            return
-        if not hasattr(self.bot, "units"):
-            self.harass_units.clear()
-            self.harass_returning_units.clear()
-            return
-
-        alive_harassers = [
+    def _harass_squad(self):
+        board = getattr(self.bot, "blackboard", None)
+        defenders = board.get("defense_unit_tags", set()) if board else set()
+        squad = [
             unit
-            for unit in self._iter_units(self.bot.units)
+            for unit in self._iter_units(getattr(self.bot, "units", ()))
             if unit.tag in self.harass_units
+            and unit.tag not in defenders
+            and unit.type_id == UnitTypeId.ZERGLING
+            and can_join_combat(self.bot, unit.tag, self.retreating_tags)
         ]
-        alive_tags = {unit.tag for unit in alive_harassers}
-        self.harass_units.intersection_update(alive_tags)
-        self.harass_returning_units.intersection_update(alive_tags)
+        self.harass_units.intersection_update(unit.tag for unit in squad)
+        self.harass_returning_units.intersection_update(self.harass_units)
+        return squad
 
-        if not alive_harassers:
-            return
+    def _track_harass_workers(self, squad, workers):
+        # 시야에서 벗어난 일꾼은 사망 이벤트가 없으면 전과로 세지 않는다.
+        dead = getattr(getattr(self.bot, "state", None), "dead_units", ())
+        self.harass_kill_count += len(self._harass_worker_tags.intersection(dead))
+        self._harass_worker_tags = {
+            worker.tag
+            for worker in workers
+            if any(self._safe_distance(unit, worker) < 10 for unit in squad)
+        }
 
-        enemy_units = getattr(self.bot, "enemy_units", [])
-        enemy_workers = self._filter_collection(
-            enemy_units,
-            lambda unit: getattr(getattr(unit, "type_id", None), "name", "")
-            in {"SCV", "PROBE", "DRONE"},
+    def _return_harasser(self, unit):
+        home = self._closest_from_collection(
+            getattr(self.bot, "townhalls", []), unit.position
         )
+        if home is None or self._safe_distance(unit, home.position) < 8:
+            self.harass_units.discard(unit.tag)
+            self.harass_returning_units.discard(unit.tag)
+            return
+        self.harass_returning_units.add(unit.tag)
+        if getattr(unit, "is_moving", False) and unit.order_target == home.position:
+            return
+        action = unit.move(home.position)
+        if not isinstance(action, bool):
+            self.bot.do(action)
 
-        current_worker_count = self._units_amount(enemy_workers)
-        previous_worker_count = getattr(self, "_harass_last_enemy_workers", None)
+    def _order_harasser(self, unit, base, workers, defenders):
+        nearby = self._closer_than(defenders, 10, unit)
         if (
-            previous_worker_count is not None
-            and current_worker_count < previous_worker_count
+            unit.tag in self.harass_returning_units
+            or self.harass_kill_count >= 3
+            or self.bot.time > 420
+            or base is None
+            or unit.health_percentage <= 0.5
+            or len(nearby) >= 3
         ):
-            kills = previous_worker_count - current_worker_count
-            self.harass_kill_count += kills
-            self._harass_worker_kills = getattr(self, "_harass_worker_kills", 0) + kills
-        self._harass_last_enemy_workers = current_worker_count
-
-        enemy_base = self._get_enemy_base_location()
-        if enemy_base is None:
-            enemy_base = self._find_harass_target()
-        if enemy_base is None:
+            self._return_harasser(unit)
             return
 
-        for unit in alive_harassers:
-            if not can_join_combat(self.bot, unit.tag, self.retreating_tags):
-                continue
-            hp_fraction = getattr(unit, "health_percentage", None)
-            if hp_fraction is None:
-                health_max = getattr(unit, "health_max", 0) or 0
-                hp_fraction = (
-                    getattr(unit, "health", 0) / health_max if health_max > 0 else 1.0
-                )
+        target = base
+        if not nearby and self._safe_distance(unit, base) < 20:
+            worker = self._closest_from_collection(workers, unit)
+            if worker is not None and self._safe_distance(unit, worker) < 5:
+                target = worker
+        if unit.is_attacking and getattr(unit, "order_target", None) == getattr(
+            target, "tag", target
+        ):
+            return
+        action = unit.attack(target)
+        if not isinstance(action, bool):
+            self.bot.do(action)
 
-            if hp_fraction <= 0.5 or self.harass_kill_count >= 3:
-                self.harass_returning_units.add(unit.tag)
+    async def manage_harass_units(self, iteration: int):
+        """견제 편성부터 귀환까지 같은 부대에 한 경로로만 지시한다."""
+        if not self.harass_units:
+            return
+        squad = self._harass_squad()
+        if not squad:
+            self._harass_worker_tags.clear()
+            return
 
-            if unit.tag in self.harass_returning_units:
-                home = self._closest_from_collection(
-                    getattr(self.bot, "townhalls", []), getattr(unit, "position", unit)
-                )
-                if home is None:
-                    continue
-                home_position = getattr(home, "position", home)
-                if self._safe_distance(unit, home_position) < 8:
-                    self.harass_units.discard(unit.tag)
-                    self.harass_returning_units.discard(unit.tag)
-                else:
-                    try:
-                        self.bot.do(unit.move(home_position))
-                    except (AttributeError, TypeError):
-                        continue
+        workers, defenders = [], []
+        for enemy in self.bot.enemy_units:
+            if not getattr(enemy, "is_visible", True):
                 continue
-
-            if self._safe_distance(unit, enemy_base) > 20:
-                try:
-                    self.bot.do(unit.move(enemy_base))
-                except (AttributeError, TypeError):
-                    continue
-                continue
-
-            worker_targets = self._closer_than(enemy_workers, 20, enemy_base)
-            target = self._closest_from_collection(worker_targets, unit)
-            try:
-                if target is not None:
-                    self.bot.do(unit.attack(target))
-                else:
-                    self.bot.do(unit.attack(enemy_base))
-            except (AttributeError, TypeError):
-                continue
+            if enemy.type_id.name in WORKER_TYPES:
+                workers.append(enemy)
+            elif getattr(
+                enemy, "can_attack_ground", getattr(enemy, "can_attack", False)
+            ):
+                defenders.append(enemy)
+        self._track_harass_workers(squad, workers)
+        base = self._get_enemy_base_location()
+        issued = getattr(self.bot, "unit_tags_received_action", ())
+        for unit in squad:
+            if unit.tag not in issued:
+                self._order_harasser(unit, base, workers, defenders)
+        if not self.harass_units:
+            self._harass_worker_tags.clear()
 
     async def _worker_defense(self, threat_position, threat_enemies, iteration: int):
         """

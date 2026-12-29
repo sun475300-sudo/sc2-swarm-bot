@@ -75,13 +75,7 @@ def initialize_combat_state(manager):
     manager.is_engaging = False  # True when actively fighting enemy units
 
     # === * EARLY HARASS RETREAT & KILL TRACKING * ===
-    manager._harass_worker_kills = 0  # Total workers killed during harassment
-    manager._harass_last_enemy_workers = (
-        None  # Snapshot of enemy worker count for kill tracking
-    )
-    manager._harass_retreating_tags = (
-        set()
-    )  # Units currently retreating from harassment
+    manager._harass_worker_tags = set()
     manager.harass_units = set()
     manager.harass_returning_units = set()
     manager.harass_kill_count = 0
@@ -171,6 +165,7 @@ def reset_combat_state(manager):
     manager._last_emergency_check = 0
     manager._last_frame_skip_update = 0
     manager._prev_unit_health_tags = {}
+    manager._harass_worker_tags = set()
     manager.harass_units = set()
     manager.harass_returning_units = set()
     manager.harass_kill_count = 0
