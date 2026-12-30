@@ -75,7 +75,7 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 
 **[단계별 실제 성적](docs/reports/sc2-difficulty.md)**에서 난이도별 결과, 종족별 승수, 실패한 시도와 사용한 봇 버전을 확인하세요.
 
-[7쪽 시험 계획서(PDF)](docs/SC2_DIFFICULTY_PLAN.pdf) · [MediumHard 1차 중간 분석](docs/reports/2026-12-29-mediumhard.md) · [경기별 결과표(HTML)](data/reports/sc2-difficulty.html)
+[7쪽 시험 계획서(PDF)](docs/SC2_DIFFICULTY_PLAN.pdf) · [MediumHard 1차 중간 분석](docs/reports/2026-12-29-mediumhard.md) · [CheatVision 바퀴 대응과 100경기 검증](docs/reports/2026-12-30-cheatvision.md) · [경기별 결과표(HTML)](data/reports/sc2-difficulty.html)
 
 경기별 결과표는 파일을 내려받아 브라우저에서 열면 인터넷 연결 없이 난이도, 종족, 승패, 시드별로 확인할 수 있습니다.
 

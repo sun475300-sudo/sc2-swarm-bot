@@ -1,9 +1,9 @@
 # SC2 내장 AI 난이도별 100경기 검증 결과
 
-> **승급 보류 · 5/8단계 통과**
-> 마지막으로 마친 CheatVision에서 70승 30패 0무, 승률 70%를 기록했습니다. 이 문서는 100경기를 모두 마친 표본만 보여 줍니다.
+> **진행 중 · 6/8단계 통과**
+> 마지막으로 마친 CheatVision에서 83승 17패 0무, 승률 83%를 기록했습니다. 이 문서는 100경기를 모두 마친 표본만 보여 줍니다.
 
-기록 기간은 한국 시간 2026-12-29 14:35:46부터 2026-12-30 13:25:16까지입니다. 각 단계의 승급은 독립적으로 판정합니다. 재시험을 포함해 700경기를 마쳤고 620경기를 이겼습니다.
+기록 기간은 한국 시간 2026-12-29 14:35:46부터 2026-12-30 15:34:07까지입니다. 각 단계의 승급은 독립적으로 판정합니다. 재시험을 포함해 800경기를 마쳤고 703경기를 이겼습니다.
 
 [시험 계획](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/docs/SC2_DIFFICULTY_PLAN.md) · [실행과 재개 방법](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/docs/README.md#난이도별-100경기-검증) · [경기별 JSON](https://github.com/sun475300-sudo/sc2-swarm-bot/tree/main/data/reports/difficulty/s1)
 
@@ -18,11 +18,11 @@
 | 03 | [Hard](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/03-Hard-00.json) | 91·9·0 | 91% | 33/33 | 27/33 | 31/34 | 통과 | [`7c114cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7c114cd0ec23ca7e91389e787f9c8b0b42a00eb7) |
 | 04 | [Harder](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/04-Harder-00.json) | 99·1·0 | 99% | 34/34 | 32/33 | 33/33 | 통과 | [`7c114cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7c114cd0ec23ca7e91389e787f9c8b0b42a00eb7) |
 | 05 | [VeryHard](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/05-VeryHard-00.json) | 100·0·0 | 100% | 33/33 | 34/34 | 33/33 | 통과 | [`7c114cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7c114cd0ec23ca7e91389e787f9c8b0b42a00eb7) |
-| 06 | [CheatVision](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/06-CheatVision-00.json) | 70·30·0 | 70% | 26/33 | 19/33 | 25/34 | 미달 | [`7c114cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7c114cd0ec23ca7e91389e787f9c8b0b42a00eb7) |
-| 07 | CheatMoney | — | — | — | — | — | 미실시 | — |
-| 08 | CheatInsane | — | — | — | — | — | 미실시 | — |
+| 06 | [CheatVision](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/06-CheatVision-01.json) | 83·17·0 | 83% | 26/33 | 25/33 | 32/34 | 통과 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
+| 07 | CheatMoney | — | — | — | — | — | 미확정 | — |
+| 08 | CheatInsane | — | — | — | — | — | 미확정 | — |
 
-통과한 단계에 적용한 봇 버전은 3개입니다. 각 버전의 검증 범위는 위 표와 같습니다.
+통과한 단계에 적용한 봇 버전은 4개입니다. 각 버전의 검증 범위는 위 표와 같습니다.
 
 ## 재현 조건과 근거
 
@@ -44,6 +44,7 @@
 | Harder | [1차](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/04-Harder-00.json) | 40000~40099 | 99승 1패 0무 | 16분 52초 | 0 | 통과 | [`7c114cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7c114cd0ec23ca7e91389e787f9c8b0b42a00eb7) |
 | VeryHard | [1차](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/05-VeryHard-00.json) | 50000~50099 | 100승 0패 0무 | 16분 44초 | 0 | 통과 | [`7c114cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7c114cd0ec23ca7e91389e787f9c8b0b42a00eb7) |
 | CheatVision | [1차](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/06-CheatVision-00.json) | 60000~60099 | 70승 30패 0무 | 25분 46초 | 0 | 미달 | [`7c114cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7c114cd0ec23ca7e91389e787f9c8b0b42a00eb7) |
+| CheatVision | [2차](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/06-CheatVision-01.json) | 60100~60199 | 83승 17패 0무 | 25분 27초 | 1 | 통과 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
 
 ## 경기별 분석
 
@@ -308,5 +309,43 @@
 - 테란전 패배 시드는 60007, 60016, 60037, 60040, 60061, 60064, 60097입니다.
 - 저그전 패배 시드는 60002, 60017, 60023, 60026, 60029, 60035, 60044, 60053, 60068, 60074, 60077, 60080, 60092, 60098입니다.
 - 프로토스전 패배 시드는 60009, 60015, 60033, 60039, 60054, 60057, 60066, 60096, 60099입니다.
+
+</details>
+
+### 06 CheatVision · 2차
+
+2026-12-30 15:08:40 시작 · 2026-12-30 15:34:07 종료 · [경기별 기록](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/06-CheatVision-01.json)
+
+**CheatVision 2차에서 83승 17패 0무, 승률 83%로 통과했습니다. 저그전 25/33, 테란전 26/33, 프로토스전 32/34입니다. 시드 60100~60199를 사용했습니다.**
+
+첫 평가에서 70승 30패를 기록한 뒤 초반 생산 순서와 호위를 바꿨습니다. 이번에는 [fb5b39a](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) 버전을 고정해 100경기를 모두 마쳤습니다. 앞선 시드로 다시 치른 비교 경기와 단축 진단은 승급 집계에서 제외했습니다.
+
+**실행 오류와 재시도** · 시드 60106의 첫 실행은 경기 시작 전에 초기화 단계에서 멈췄습니다. 리플레이와 승패 기록이 없음을 확인해 해당 실행을 제외했습니다. 완료된 30경기의 기록은 그대로 두고 같은 시드와 버전으로 다시 실행해 얻은 승리 1건만 반영했습니다. 101회 실행 중 100경기를 집계했습니다.
+
+저그전 33경기 중 180초 전에 상대 바퀴가 나온 경기는 1차 26경기, 2차 7경기입니다. 180초 이상 270초 미만에 바퀴에게 잃은 저글링은 1차 608기, 2차 69기였습니다. 두 평가의 시드가 다릅니다.
+
+종료 순서상 마지막 패배는 60194(테란전, 672.9초)입니다. 180~270초에 상대 건설로봇 6기를 잡고 저글링 18기를 잃었습니다. 270~540초에는 아군 저글링 86기를 잃는 동안 272.4초에 해병 한 기만 잡았습니다.
+
+[바퀴 대응 수정 전후와 같은 시드 재대전 분석](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/docs/reports/2026-12-30-cheatvision.md)에서 변경별 승패와 남은 문제를 확인할 수 있습니다.
+
+리플레이 저장 시점에 승패가 미확정이던 15건을 엔진 로그와 대조해 15패 0무로 집계했습니다.
+
+승률이 80%보다 낮은 상대 종족은 테란 26/33, 저그 25/33입니다. 종족별 표본 수는 33~34경기입니다.
+
+<details>
+<summary>완료 순서별 누적 전적과 패배·무승부 시드</summary>
+
+| 누적 완료 | 승 | 패 | 무 | 승률 | 재시도 | 경과 시간 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 25 | 22 | 3 | 0 | 88.0% | 0 | 6분 46초 |
+| 50 | 44 | 6 | 0 | 88.0% | 1 | 12분 50초 |
+| 75 | 64 | 11 | 0 | 85.3% | 1 | 19분 2초 |
+| 100 | 83 | 17 | 0 | 83.0% | 1 | 25분 27초 |
+
+병렬로 실행해 경기 번호와 종료 순서가 다를 수 있습니다. 최종 표본에는 1~100번을 모두 포함합니다.
+
+- 테란전 패배 시드는 60143, 60164, 60167, 60182, 60185, 60191, 60194입니다.
+- 저그전 패배 시드는 60102, 60108, 60126, 60138, 60159, 60162, 60174, 60189입니다.
+- 프로토스전 패배 시드는 60115, 60163입니다.
 
 </details>
