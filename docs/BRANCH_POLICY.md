@@ -4,16 +4,16 @@
 
 ## 원격 브랜치 점검
 
-2026년 12월 29일 [`df87785`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/df87785ac34e7c53142fc4f9f60f4b235df0169b) 기준으로 원격 작업 브랜치 9개를 대조했습니다. 6개는 마지막 커밋까지 `main` 이력에 포함됐습니다. 아래 3개에는 각각 고유 커밋 1개가 있습니다.
+2026년 12월 30일 [`9fd04cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/9fd04cd55582b70f80aa6a82d662125f814e92d4) 기준으로 원격 작업 브랜치 9개의 마지막 커밋이 모두 `main` 이력에 포함됐습니다. 이전 점검에서 고유 커밋이 남아 있던 3개를 병합했습니다. 원격 브랜치와 보관 태그 540개는 유지했습니다.
 
-| 작업 브랜치 | 고유 커밋 | 검토할 변경 |
-| --- | --- | --- |
-| `fix/arena-guards-20261227` | [`f0eb516`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/f0eb516f53e75bc9bcf2aa395605cbdddcb0a581) | 중립 유닛 인식, 기지가 없을 때의 후퇴, 방어 건물 건설 조건 |
-| `fix/defense-timeout-20261227` | [`cec648d`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/cec648d8bee325e3a4998c591cb9ed01ccf2505c) | 방어 모드 해제가 연속으로 발생하는 상황 |
-| `fix/queen-inject-single-20261227` | [`1c631ff`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/1c631fff29cfb85f0b2a1cbcb6dbee1bca21eab8) | 한 번의 처리에서 같은 여왕에게 내리는 중복 애벌레 생성 명령 |
+| 작업 브랜치 | 원본 커밋 | 병합 커밋 | 반영한 내용 |
+| --- | --- | --- | --- |
+| `fix/arena-guards-20261227` | [`f0eb516`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/f0eb516f53e75bc9bcf2aa395605cbdddcb0a581) | [`8a716f5`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/8a716f56fba0a87fc77546c1258f38cdd8d68676) | 미등록 중립 유닛을 건너뛰고, 기지가 없으면 후퇴 명령을 보류합니다. 방어 건물은 산란못 완성을 기다리고 건설 실패 시 다시 시도합니다. |
+| `fix/defense-timeout-20261227` | [`cec648d`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/cec648d8bee325e3a4998c591cb9ed01ccf2505c) | [`ae24195`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/ae24195ddf4e6d1695ee6b65b7bed8200a2c3e6e) | 방어 시작, 마지막 공격, 직전 자동 해제 중 가장 최근 시각부터 120초를 셉니다. 새 경기에서 세 시각을 초기화합니다. |
+| `fix/queen-inject-single-20261227` | [`1c631ff`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/1c631fff29cfb85f0b2a1cbcb6dbee1bca21eab8) | [`9fd04cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/9fd04cd55582b70f80aa6a82d662125f814e92d4) | 두 관리자가 애벌레 생성 명령을 공유하는 기존 방식을 유지했습니다. 중복 배정, 여분의 여왕 선택, 다음 호출에서의 재사용 등 5개 검사를 통합했습니다. |
 
 <details>
-<summary>기준 커밋의 이력에 포함된 브랜치 6개</summary>
+<summary>병합 전부터 이력에 포함된 작업 브랜치 6개</summary>
 
 - `claude/amazing-ride-axoais`
 - `claude/project-thread-fhdhgl`

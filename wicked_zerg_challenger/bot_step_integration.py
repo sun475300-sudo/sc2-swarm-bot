@@ -529,8 +529,8 @@ class BotStepIntegrator:
         else:
             self.bot.proxy_hatch = None
 
-        # 1-Min Multi Test
-        if OneMinMultiTest:
+        # 산란못 압박 중에는 이 관리자가 첫 1분을 관측할 수 없다.
+        if OneMinMultiTest and getattr(bot, "pool_pressure", None) is None:
             self.bot.multi_test = OneMinMultiTest(bot)
             self.logger.info("[INIT] OneMinMultiTest initialized (Phase 9)")
         else:
