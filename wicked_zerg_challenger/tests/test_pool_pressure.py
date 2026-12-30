@@ -483,10 +483,11 @@ def test_late_first_wave_keeps_the_opening_time_limit(bot):
         (210, 0, 7, Unit.DRONE),
     ],
 )
-def test_only_fallen_zerg_escorts_can_wait_for_replacements(
-    bot, time, survivors, supply, expected
+@pytest.mark.parametrize("race", [Race.Zerg, Race.Terran])
+def test_only_fallen_escorts_can_wait_for_replacements(
+    bot, time, survivors, supply, expected, race
 ):
-    bot.enemy_race = Race.Zerg
+    bot.enemy_race = race
     bot.time = time
     pressure = PoolPressure(bot)
     pressure.escorts = {7, 8, 9, 10, 11}
@@ -501,15 +502,12 @@ def test_only_fallen_zerg_escorts_can_wait_for_replacements(
 
 
 @pytest.mark.parametrize("race", [Race.Terran, Race.Zerg])
-def test_worker_losses_without_a_zerg_escort_are_replaced_immediately(bot, race):
+def test_worker_losses_without_an_escort_are_replaced_immediately(bot, race):
     bot.enemy_race = race
     bot.time = 150
     bot.supply_workers = 10
     bot.workers = Units(bot.workers[:10], bot)
     pressure = PoolPressure(bot)
-    if race == Race.Terran:
-        pressure.escorts = {10, 11}
-        pressure.escort_sent = True
 
     pressure._train_larvae(pool_ready=True)
     for larva in bot.larva[:2]:
@@ -531,3 +529,33 @@ def test_zerg_escort_keeps_pending_worker_and_supply_orders(bot):
     pressure._train_larvae(pool_ready=True)
     bot.larva[0].train.assert_called_once_with(Unit.OVERLORD)
     bot.larva[1].train.assert_called_once_with(Unit.ZERGLING)
+
+
+@pytest.mark.parametrize(
+    "time, miners, pending, first",
+    [
+        (131.8, 5, 0, Unit.ZERGLING),
+        (150, 4, 0, Unit.DRONE),
+        (150, 4, 1, Unit.ZERGLING),
+        (209.9, 5, 0, Unit.ZERGLING),
+        (210, 5, 0, Unit.DRONE),
+    ],
+)
+def test_terran_escort_losses_leave_larvae_for_the_marine_fight(
+    bot, time, miners, pending, first
+):
+    bot.time = 74
+    pressure = PoolPressure(bot)
+    pressure._assign_workers()
+    assert pressure.escorts == set(range(5, 12))
+
+    bot.time = time
+    bot.workers = Units(bot.workers[:miners], bot)
+    bot.supply_workers = miners
+    bot.already_pending.side_effect = lambda kind: pending if kind == Unit.DRONE else 0
+    pressure._train_larvae(pool_ready=True)
+
+    bot.larva.first.train.assert_called_once_with(first)
+    expected = Unit.DRONE if time >= 210 else Unit.ZERGLING
+    for larva in bot.larva[1:]:
+        larva.train.assert_called_once_with(expected)

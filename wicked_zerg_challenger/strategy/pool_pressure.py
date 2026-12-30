@@ -13,7 +13,7 @@ class PoolPressure:
     WORKER_TARGET = 12
     MIN_MINERS = 5
     ZERG_MIN_MINERS = 7
-    ZERG_REBUILD_AT = 210
+    ESCORT_REBUILD_AT = 210
     ESCORT_START = 74
     WAVE_SIZE = 6
     MAX_WAIT = 32
@@ -90,9 +90,9 @@ class PoolPressure:
         ):
             await b.expand_now()
 
-    def _worker_target(self):
+    def _worker_target(self) -> int:
         b = self.bot
-        if b.enemy_race == Race.Zerg and self.escorts and b.time < self.ZERG_REBUILD_AT:
+        if self.escorts and b.time < self.ESCORT_REBUILD_AT:
             # 호위 손실만 나중에 보충해 본진 채취와 저글링 증원을 유지한다.
             return self.WORKER_TARGET - len(self.escorts - b.workers.tags)
         return self.WORKER_TARGET
