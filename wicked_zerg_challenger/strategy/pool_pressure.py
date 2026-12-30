@@ -6,6 +6,8 @@ from sc2.ids.buff_id import BuffId
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 from sc2.position import Point2
 
+from strategy.pressure_recovery import PressureRecovery
+
 
 class PoolPressure:
     STEP = 12
@@ -14,7 +16,9 @@ class PoolPressure:
     # 호위 출발 시각(초), 본진에 남길 최소 일벌레 수
     ESCORT_PLAN = {Race.Terran: (74, 5), Race.Zerg: (78, 7), Race.Protoss: (78, 7)}
     ESCORT_REBUILD_AT = 210
+    RECOVERY_AT = 180
     WAVE_SIZE = 6
+    MARINE_WAVE = 4
     MAX_WAIT = 32
     DEFENSE_GRACE = 2
 
@@ -31,17 +35,21 @@ class PoolPressure:
         self.base_health = {}
         self.escort_health = {}
         self.defend_until = {}
+        self.marine_until = 0
         self.spawn_cleared = False
         self.search_target = None
         self.search_index = 0
         self.search_until = 0.0
         self.last_inject = {}
+        self.recovery = PressureRecovery(bot)
 
     async def on_step(self) -> bool:
         """오프닝 중에는 생산과 진군을 함께 관리하고 이후 기존 관리자에게 넘긴다."""
         b = self.bot
         if not b.townhalls or b.time >= self.END_TIME:
             return False
+        if self.attacking and not self.spawn_cleared and not self.recovery.active:
+            self.recovery.observe(self.RECOVERY_AT, self.WAVE_SIZE, self.MAX_WAIT)
         await self._produce()
         self._assign_workers()
         self._advance()
@@ -82,6 +90,9 @@ class PoolPressure:
                 if b.units(Unit.ZERGLING).amount >= 6 and b.minerals < 150:
                     return
 
+        if pool_ready and self.recovery.active:
+            if await self.recovery.prepare(home, self.escorts):
+                return
         self._train_larvae(pool_ready)
         if not pool_ready and b.enemy_race in {Race.Protoss, Race.Terran, Race.Zerg}:
             return
@@ -98,6 +109,8 @@ class PoolPressure:
             fallen = self.escorts - b.workers.tags
             self.escorts.difference_update(fallen)
             self.unreplaced_escorts += len(fallen)
+        if self.recovery.active:
+            return self.recovery.WORKER_TARGET
         if b.time < self.ESCORT_REBUILD_AT:
             return self.WORKER_TARGET - self.unreplaced_escorts
         if b.enemy_race != Race.Zerg or not self.unreplaced_escorts:
@@ -122,12 +135,18 @@ class PoolPressure:
         pending_overlords = b.already_pending(Unit.OVERLORD)
         workers = b.supply_workers + b.already_pending(Unit.DRONE)
         worker_target = self._worker_target()
+        warren = self.recovery.active and b.structures(Unit.ROACHWARREN).ready
+        guards = 0
+        if warren:
+            guards = b.units(Unit.ROACH).amount + b.already_pending(Unit.ROACH)
         for larva in b.larva:
             if b.minerals < 50:
                 break
             if larva.tag in b.unit_tags_received_action or not larva.is_ready:
                 continue
-            if workers < worker_target and supply >= 1:
+            can_guard = warren and supply >= 2 and b.vespene >= 25
+            urgent = can_guard and workers >= self.WORKER_TARGET and guards < 4
+            if workers < worker_target and supply >= 1 and not urgent:
                 if self._train(larva, Unit.DRONE):
                     workers += 1
                     supply -= 1
@@ -141,6 +160,12 @@ class PoolPressure:
                 continue
             if not pool_ready or supply < 1:
                 break
+            if can_guard:
+                if not self._train(larva, Unit.ROACH):
+                    break
+                supply -= 2
+                guards += 1
+                continue
             if self._train(larva, Unit.ZERGLING):
                 supply -= 1
 
@@ -185,6 +210,8 @@ class PoolPressure:
         if not self.escort_sent:
             self._select_escort()
 
+        if self.recovery.active:
+            self.recovery.assign_gas(self.escorts)
         for worker in b.workers.idle:
             if (
                 worker.tag not in self.escorts
@@ -266,35 +293,57 @@ class PoolPressure:
 
         if self.reserve_since is None:
             self.reserve_since = b.time
-        expired = (
-            b.time - self.reserve_since >= self.MAX_WAIT
-            if self.attacking
-            else b.time > 130
-        )
-        if len(waiting) >= self.WAVE_SIZE or expired or self.spawn_cleared:
+        if self.spawn_cleared or self._wave_ready(waiting):
             self.deployed.update(ling.tag for ling in waiting)
             self.attacking = True
             self.reserve_since = None
 
+    def _wave_ready(self, waiting):
+        b = self.bot
+        full = len(waiting) >= self.WAVE_SIZE
+        age = b.time - self.reserve_since
+        if self.recovery.active:
+            guards = sum(u.type_id == Unit.ROACH for u in waiting)
+            if self.recovery.ling_swarm:
+                return guards >= self.WAVE_SIZE or age >= 5 * self.MAX_WAIT
+            return (full and guards >= 3) or age >= 3 * self.MAX_WAIT
+        if b.enemy_race == Race.Terran:
+            return len(waiting) >= self.MARINE_WAVE or age >= self.MAX_WAIT
+        return full or (age >= self.MAX_WAIT if self.attacking else b.time > 130)
+
+    def _regroup(self):
+        b = self.bot
+        if self.recovery.active or b.enemy_race == Race.Protoss:
+            return True
+        if b.enemy_race != Race.Terran or not self.attacking:
+            return False
+        if b.enemy_units(Unit.MARINE).visible:
+            self.marine_until = b.time + self.MAX_WAIT
+        return b.time < self.marine_until
+
     def _attackers(self):
         b = self.bot
-        lings = b.units(Unit.ZERGLING)
-        if b.enemy_race != Race.Protoss:
+        if not self._regroup():
+            self.reserve_since = None
+            lings = b.units(Unit.ZERGLING)
             self.attacking = (
                 self.attacking or len(lings) >= self.WAVE_SIZE or b.time > 130
             )
+            if self.attacking:
+                self.deployed = lings.tags - b.unit_tags_received_action
             return lings if self.attacking else []
 
         # 이미 전진 중인 부대와 새로 태어난 증원 병력은 따로 센다.
-        self.deployed.intersection_update(lings.tags)
+        army = b.units({Unit.ZERGLING, Unit.ROACH})
+        self.deployed.intersection_update(army.tags)
         waiting = [
-            ling
-            for ling in lings
-            if ling.tag not in self.deployed
-            and ling.tag not in b.unit_tags_received_action
+            unit
+            for unit in army
+            if unit.tag not in self.deployed
+            and unit.tag not in b.unit_tags_received_action
         ]
         self._send_reserves(waiting)
-        return [ling for ling in lings if ling.tag in self.deployed]
+        return [unit for unit in army if unit.tag in self.deployed]
 
     def _escort_threat(self, workers):
         b = self.bot

@@ -42,6 +42,9 @@ def piece(tag, kind, x=5):
 def bot():
     b = SimpleNamespace(
         enemy_race=Race.Terran,
+        state=SimpleNamespace(
+            score=SimpleNamespace(killed_minerals_economy=0, killed_value_structures=0)
+        ),
         enemy_start_locations=[Point2((100, 5))],
         game_info=SimpleNamespace(map_center=Point2((50, 5))),
         time=60,
@@ -809,3 +812,389 @@ def test_zerglings_leave_the_expansion_only_for_an_attacked_escort(bot, situatio
             ling.attack.assert_called_once_with(enemy)
         else:
             ling.attack.assert_not_called()
+
+
+async def begin_assault(bot, race=Race.Zerg, count=14, now=180):
+    bot.time = now
+    bot.enemy_race = race
+    bot.vespene = 0
+    bot.vespene_geyser = Units([piece(500, Unit.VESPENEGEYSER, 8)], bot)
+    bot.larva.clear()
+    bot.units.append(piece(31, Unit.QUEEN))
+    bot.units.extend(piece(i, Unit.ZERGLING, 94) for i in range(40, 40 + count))
+    enemy = piece(80, Unit.MARINE if race == Race.Terran else Unit.ROACH, 95)
+    enemy.is_visible = True
+    enemy.can_attack_ground = True
+    enemy.target_in_range.return_value = True
+    bot.enemy_units.append(enemy)
+    pressure = PoolPressure(bot)
+    pressure.escort_sent = True
+    await pressure.on_step()
+    return pressure
+
+
+async def lose_wave(bot, pressure, lost=12):
+    bot.time = 219
+    await pressure.on_step()
+    bot.time = 219.5
+    bot.units = bot.units.filter(lambda u: not 40 <= u.tag < 40 + lost)
+    await pressure.on_step()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("race", [Race.Zerg, Race.Terran, Race.Protoss])
+async def test_stalled_attack_starts_gas_before_the_macro_handoff(bot, race):
+    pressure = await begin_assault(bot, race)
+    await lose_wave(bot, pressure)
+    assert bot.build.await_args is not None
+    assert bot.build.await_args.args == (Unit.EXTRACTOR,)
+    assert bot.build.await_args.kwargs["near"] == bot.vespene_geyser.first
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case", ["hidden", "distant", "worker", "progress", "structure", "few", "cleared"]
+)
+async def test_successful_or_uncontested_attacks_keep_their_opening(bot, case):
+    pressure = await begin_assault(bot)
+    enemy = bot.enemy_units.first
+    if case == "hidden":
+        enemy.is_visible = False
+    elif case == "distant":
+        enemy.target_in_range.return_value = False
+    elif case == "worker":
+        enemy.type_id = Unit.DRONE
+    elif case == "progress":
+        bot.state.score.killed_minerals_economy = 50
+    elif case == "structure":
+        bot.state.score.killed_value_structures = 150
+    elif case == "cleared":
+        pressure.spawn_cleared = True
+    await lose_wave(bot, pressure, lost=6 if case == "few" else 12)
+    bot.build.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_marine_wipe_regroups_reinforcements_but_defends_home(bot):
+    pressure = await begin_assault(bot, Race.Terran, count=6)
+    bot.state.score.killed_minerals_economy = 950
+    await lose_wave(bot, pressure, lost=6)
+    bot.enemy_units.clear()
+    pair = [piece(tag, Unit.ZERGLING) for tag in (90, 91)]
+    bot.units.extend(pair)
+    pressure._advance()
+    assert not any(ling.attack.called for ling in pair)
+    enemy = ground_enemy(bot)
+    enemy.type_id = Unit.MARINE
+    bot.townhalls.first.health -= 6
+    pressure._advance()
+    for ling in pair:
+        ling.attack.assert_called_once_with(enemy.position)
+
+
+@pytest.mark.asyncio
+async def test_recovery_builds_warren_and_trains_an_affordable_roach(bot):
+    pressure = await begin_assault(bot)
+    gas = piece(501, Unit.EXTRACTOR, 8)
+    gas.assigned_harvesters = 3
+    bot.structures.append(gas)
+    await lose_wave(bot, pressure)
+    assert bot.build.await_args is not None
+    assert bot.build.await_args.args == (Unit.ROACHWARREN,)
+    bot.structures.append(piece(502, Unit.ROACHWARREN))
+    bot.build.reset_mock()
+    bot.time = 287
+    bot.vespene = 25
+    bot.supply_workers = 19
+    bot.supply_left = 2
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.OVERLORD)
+    bot.larva.extend([piece(51, Unit.LARVA), piece(52, Unit.LARVA)])
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.ROACH)
+    bot.larva[1].train.assert_not_called()
+    bot.build.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_two_failed_waves_can_start_tech_before_regular_escort_rebuild(bot):
+    pressure = await begin_assault(bot)
+    bot.time = 181
+    await pressure.on_step()
+    bot.time = 181.5
+    bot.units = bot.units.filter(lambda u: not 40 <= u.tag < 52)
+    await pressure.on_step()
+    assert bot.build.await_args is not None
+    assert bot.build.await_args.args == (Unit.EXTRACTOR,)
+
+
+def recovery_army(bot):
+    pressure = PoolPressure(bot)
+    pressure.recovery.active = True
+    pressure.escort_sent = True
+    pressure.attacking = True
+    bot.time = 300
+    bot.vespene = 100
+    bot.structures.append(piece(502, Unit.ROACHWARREN))
+    return pressure
+
+
+def test_first_roaches_protect_the_rebuilding_mineral_line(bot):
+    pressure = recovery_army(bot)
+    bot.supply_workers = 14
+    bot.supply_left = 4
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.OVERLORD)
+    pressure._train_larvae(True)
+    assert [larva.train.call_count for larva in bot.larva] == [1, 1, 0, 0]
+    for larva in bot.larva[:2]:
+        larva.train.assert_called_once_with(Unit.ROACH)
+
+
+@pytest.mark.parametrize("missing", ["gas", "ready", "miner", "protected"])
+def test_drone_recovery_continues_without_an_urgent_roach_order(bot, missing):
+    pressure = recovery_army(bot)
+    bot.supply_workers = 14
+    if missing == "gas":
+        bot.vespene = 24
+    elif missing == "ready":
+        bot.structures[-1].is_ready = False
+    elif missing == "miner":
+        bot.supply_workers = 11
+    else:
+        bot.units.extend(piece(i, Unit.ROACH) for i in range(80, 84))
+    pressure._train_larvae(True)
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+
+
+def test_mixed_squad_needs_roaches_and_a_full_wave(bot):
+    pressure = recovery_army(bot)
+    squad = [piece(i, Unit.ZERGLING) for i in range(40, 44)]
+    squad.extend(piece(i, Unit.ROACH) for i in range(44, 46))
+    bot.units.extend(squad)
+    pressure._advance()
+    assert not any(u.attack.called for u in squad)
+    bot.units.append(piece(46, Unit.ROACH))
+    pressure._advance()
+    for unit in bot.units({Unit.ZERGLING, Unit.ROACH}):
+        unit.attack.assert_called_once_with(pressure.spawn)
+
+
+def test_in_flight_lings_do_not_count_as_new_reinforcements(bot):
+    pressure = PoolPressure(bot)
+    bot.time = 180
+    front = [piece(i, Unit.ZERGLING, 95) for i in range(40, 46)]
+    bot.units.extend(front)
+    pressure._advance()
+    bot.time = 300
+    pressure.recovery.active = True
+    fresh = [piece(i, Unit.ROACH) for i in range(60, 63)]
+    bot.units.extend(fresh)
+    pressure._advance()
+    assert not any(u.attack.called for u in fresh)
+
+
+def test_recovery_wave_has_a_deadline_if_gas_is_cut_off(bot):
+    pressure = recovery_army(bot)
+    ling = piece(55, Unit.ZERGLING)
+    bot.units.append(ling)
+    pressure._advance()
+    ling.attack.assert_not_called()
+    bot.time += 3 * pressure.MAX_WAIT
+    pressure._advance()
+    ling.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.asyncio
+async def test_extractor_skips_taken_geyser_and_busy_miners(bot):
+    pressure = recovery_army(bot)
+    bot.vespene_geyser = Units(
+        [piece(500, Unit.VESPENEGEYSER, 7), piece(501, Unit.VESPENEGEYSER, 11)], bot
+    )
+    bot.enemy_structures.append(piece(90, Unit.REFINERY, 7))
+    bot.unit_tags_received_action.add(11)
+    pressure.escorts = {10}
+    await pressure.on_step()
+    assert bot.build.await_args.kwargs["near"] == bot.vespene_geyser[1]
+    assert bot.build.await_args.kwargs["build_worker"].tag == 9
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pending", [Unit.EXTRACTOR, Unit.ROACHWARREN])
+async def test_tech_builder_en_route_does_not_receive_duplicate_orders(bot, pending):
+    pressure = recovery_army(bot)
+    bot.already_pending.side_effect = lambda kind: int(kind == pending)
+    if pending == Unit.ROACHWARREN:
+        bot.structures.pop()
+        gas = piece(501, Unit.EXTRACTOR, 8)
+        gas.assigned_harvesters = 3
+        bot.structures.append(gas)
+    await pressure.on_step()
+    bot.build.assert_not_awaited()
+
+
+def test_gas_assignment_accounts_for_existing_orders_and_escorts(bot):
+    pressure = recovery_army(bot)
+    gas = piece(501, Unit.EXTRACTOR, 8)
+    gas.assigned_harvesters = 1
+    bot.structures.append(gas)
+    for i in (0, 1):
+        bot.workers[i].order_target = gas.tag
+        bot.workers[i].is_idle = False
+    pressure.escorts = {8}
+    bot.unit_tags_received_action.add(7)
+    pressure._assign_workers()
+    assigned = [w.tag for w in bot.workers if w.gather.called]
+    assert assigned == [9]
+    bot.workers[9].gather.assert_called_once_with(gas)
+
+
+@pytest.mark.asyncio
+async def test_warren_reserves_minerals_but_failed_placement_does_not_freeze_larvae(
+    bot,
+):
+    pressure = recovery_army(bot)
+    bot.structures.pop()
+    gas = piece(501, Unit.EXTRACTOR, 8)
+    gas.assigned_harvesters = 3
+    bot.structures.append(gas)
+    bot.units.append(piece(62, Unit.QUEEN))
+    bot.can_afford.side_effect = lambda kind: kind != Unit.ROACHWARREN
+    await pressure.on_step()
+    assert not any(larva.train.called for larva in bot.larva)
+    bot.can_afford.side_effect = None
+    bot.build.return_value = False
+    await pressure.on_step()
+    bot.build.assert_awaited_once()
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "visible, losses, structure_value, economy, expected",
+    [
+        (6, 6, 0, 0, True),
+        (6, 3, 0, 0, True),
+        (6, 2, 0, 0, False),
+        (6, 6, 350, 350, True),
+        (6, 6, 350, 400, False),
+        (5, 6, 0, 0, False),
+        (6, 0, 0, 0, False),
+    ],
+)
+async def test_swarm_contact_recovers_early_unless_workers_are_falling(
+    bot, visible, losses, structure_value, economy, expected
+):
+    pressure = await begin_assault(bot, count=12, now=120)
+    bot.enemy_units.clear()
+    for n in range(6):
+        ling = piece(80 + n, Unit.ZERGLING, 95)
+        ling.is_visible = n < visible
+        ling.can_attack_ground = True
+        ling.target_in_range.return_value = True
+        bot.enemy_units.append(ling)
+    bot.time = 130
+    await pressure.on_step()
+    bot.enemy_units.clear()
+    bot.time = 130.5
+    bot.state.score.killed_value_structures = structure_value
+    bot.state.score.killed_minerals_economy = economy
+    bot.units = bot.units.filter(lambda u: not 40 <= u.tag < 40 + losses)
+    await pressure.on_step()
+    assert pressure.recovery.active is expected
+
+
+def test_enemy_ling_pack_keeps_first_roaches_home_through_the_short_timeout(bot):
+    pressure = recovery_army(bot)
+    bot.enemy_race = Race.Zerg
+    pressure.recovery.ling_swarm = True
+    bot.units.extend(piece(i, Unit.ZERGLING) for i in range(40, 50))
+    pressure._advance()
+    bot.time += 3 * pressure.MAX_WAIT
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(65, 70))
+    pressure._advance()
+    assert not any(u.attack.called for u in bot.units)
+    bot.units.append(piece(70, Unit.ROACH))
+    pressure._advance()
+    for unit in bot.units({Unit.ZERGLING, Unit.ROACH}):
+        unit.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.asyncio
+async def test_gas_comes_first_with_two_spare_workers_and_a_builder(bot):
+    pressure = recovery_army(bot)
+    bot.enemy_race = Race.Zerg
+    pressure.recovery.ling_swarm = True
+    bot.structures.pop()
+    bot.vespene_geyser = Units([piece(501, Unit.VESPENEGEYSER, 8)], bot)
+    bot.supply_workers = 9
+    await pressure.on_step()
+    bot.build.assert_not_awaited()
+    bot.supply_workers = 10
+    await pressure.on_step()
+    assert bot.build.await_args.args == (Unit.EXTRACTOR,)
+    gas = piece(502, Unit.EXTRACTOR)
+    gas.is_ready = False
+    bot.structures.append(gas)
+    await pressure.on_step()
+    assert bot.build.await_args.args == (Unit.ROACHWARREN,)
+
+
+@pytest.mark.asyncio
+async def test_marine_contact_groups_new_pairs_even_when_vision_is_lost(bot):
+    pressure = await begin_assault(bot, Race.Terran, count=6)
+    pair = [piece(tag, Unit.ZERGLING) for tag in (90, 91)]
+    bot.units.extend(pair)
+    bot.time += 1
+    await pressure.on_step()
+    bot.enemy_units.clear()
+    bot.time += 10
+    await pressure.on_step()
+    assert not any(u.attack.called for u in pair)
+    bot.units.extend(piece(tag, Unit.ZERGLING) for tag in (92, 93))
+    await pressure.on_step()
+    for ling in bot.units(Unit.ZERGLING)[-4:]:
+        ling.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.asyncio
+async def test_marine_rally_does_not_hold_a_stranded_pair_forever(bot):
+    pressure = await begin_assault(bot, Race.Terran, count=6)
+    pair = [piece(tag, Unit.ZERGLING) for tag in (90, 91)]
+    bot.units.extend(pair)
+    await pressure.on_step()
+    assert not any(u.attack.called for u in pair)
+    bot.time += pressure.MAX_WAIT
+    await pressure.on_step()
+    for ling in pair:
+        ling.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", [Unit.SCV, Unit.MARINE])
+async def test_working_pressure_keeps_advancing_against_workers_or_hidden_marines(
+    bot, kind
+):
+    pressure = await begin_assault(bot, Race.Terran, count=6)
+    enemy = bot.enemy_units.first
+    enemy.type_id = kind
+    enemy.is_visible = kind != Unit.MARINE
+    ling = piece(90, Unit.ZERGLING)
+    bot.units.append(ling)
+    await pressure.on_step()
+    ling.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.asyncio
+async def test_escorts_away_from_home_do_not_fund_gas_or_builders(bot):
+    pressure = recovery_army(bot)
+    pressure.escorts = {7, 8, 9, 10, 11}
+    bot.vespene_geyser = Units([piece(501, Unit.VESPENEGEYSER, 8)], bot)
+    await pressure.on_step()
+    bot.build.assert_not_awaited()
+    gas = piece(502, Unit.EXTRACTOR)
+    gas.assigned_harvesters = 0
+    bot.structures.append(gas)
+    pressure.recovery.assign_gas(pressure.escorts)
+    assert not any(w.gather.called for w in bot.workers)
+    pressure.escorts.remove(7)
+    pressure.recovery.assign_gas(pressure.escorts)
+    assert sum(w.gather.called for w in bot.workers) == 1

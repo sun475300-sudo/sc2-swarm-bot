@@ -1,0 +1,139 @@
+"""초반 압박이 막히면 광물 채취를 복구하고 바퀴 생산을 준비한다."""
+
+from sc2.ids.unit_typeid import UnitTypeId as Unit
+
+from local_training.production.expansion_manager import can_start_extractor
+
+
+class PressureRecovery:
+    MIN_MINERS = 7
+    WORKER_TARGET = 19
+    WORKERS = {Unit.DRONE, Unit.SCV, Unit.PROBE, Unit.MULE}
+
+    def __init__(self, bot):
+        self.bot = bot
+        self.active = False
+        self.ling_swarm = False
+        self.contact_losses = 0
+        self.previous = set()
+        self.exposed = set()
+        self.progress = 0
+        self.progress_at = 0
+        self.losses = 0
+
+    def observe(self, earliest, wave, wait):
+        b = self.bot
+        lings = b.units(Unit.ZERGLING)
+        fallen = self.previous - lings.tags
+        self.previous = lings.tags
+        score = b.state.score
+        progress = score.killed_minerals_economy + score.killed_value_structures
+        if progress > self.progress:
+            self.progress = progress
+            self.progress_at = b.time
+            self.losses = 0
+        else:
+            self.losses += len(fallen)
+
+        if not self.ling_swarm:
+            self.ling_swarm = b.enemy_units(Unit.ZERGLING).visible.amount >= wave
+
+        # 마지막 저글링이 쓰러지면 시야도 끊기므로 직전 관측에서 사거리를 확인한다.
+        hit = fallen & self.exposed
+        if hit:
+            self.contact_losses += len(hit)
+            # 건설 중인 부화장 파괴만으로도 경제 피해 점수가 올라간다.
+            repelled = (
+                self.ling_swarm
+                and self.contact_losses >= wave // 2
+                and score.killed_minerals_economy <= score.killed_value_structures
+            )
+            wiped = not lings and self.losses >= wave
+            stalled = self.losses >= 2 * wave and b.time - self.progress_at >= wait
+            if repelled or (b.time >= earliest and (wiped or stalled)):
+                self.active = True
+                return
+        self.exposed = self._under_fire(lings)
+
+    def _under_fire(self, lings):
+        defenders = [
+            e
+            for e in self.bot.enemy_units
+            if e.is_visible and e.can_attack_ground and e.type_id not in self.WORKERS
+        ]
+        return {
+            ling.tag
+            for ling in lings
+            if any(e.target_in_range(ling, bonus_distance=2) for e in defenders)
+        }
+
+    def _home_workers(self, escorts):
+        b = self.bot
+        return min(b.supply_workers, len(b.workers.tags - escorts))
+
+    def _miners(self, escorts):
+        b = self.bot
+        gas_tags = b.structures(Unit.EXTRACTOR).tags
+        return [
+            w
+            for w in b.workers
+            if w.tag not in escorts
+            and w.tag not in b.unit_tags_received_action
+            and (w.is_idle or (w.is_gathering and w.order_target not in gas_tags))
+        ]
+
+    def assign_gas(self, escorts):
+        b = self.bot
+        gas = b.structures(Unit.EXTRACTOR).ready
+        if not gas:
+            return
+        extractor = gas.first
+        target = min(3, self._home_workers(escorts) - self.MIN_MINERS)
+        assigned = max(
+            extractor.assigned_harvesters,
+            sum(w.order_target == extractor.tag for w in b.workers),
+        )
+        if assigned >= target:
+            return
+        miners = sorted(self._miners(escorts), key=extractor.distance_to)
+        for worker in miners[: target - assigned]:
+            worker.gather(extractor)
+
+    async def prepare(self, home, escorts):
+        """건설을 명령했거나 건설비를 모으는 동안만 애벌레 지출을 미룬다."""
+        b = self.bot
+        if self._home_workers(escorts) < self.MIN_MINERS + 3:
+            return False
+        miners = self._miners(escorts)
+        if not miners:
+            return False
+
+        gas = b.structures(Unit.EXTRACTOR)
+        if not gas and can_start_extractor(b, 0):
+            geysers = [
+                g
+                for g in b.vespene_geyser
+                if g.distance_to(home) < 10
+                and not any(s.distance_to(g) < 1 for s in b.enemy_structures)
+            ]
+            if not geysers or not b.can_afford(Unit.EXTRACTOR):
+                return False
+            target = min(geysers, key=home.distance_to)
+            return await b.build(
+                Unit.EXTRACTOR,
+                near=target,
+                build_worker=min(miners, key=target.distance_to),
+            )
+
+        if b.structures(Unit.ROACHWARREN) or b.already_pending(Unit.ROACHWARREN):
+            return False
+        if not b.can_afford(Unit.ROACHWARREN):
+            return True
+        position = home.position.towards(b.game_info.map_center, 6)
+        return await b.build(
+            Unit.ROACHWARREN,
+            near=position,
+            build_worker=min(miners, key=lambda w: w.distance_to(position)),
+            random_alternative=False,
+            placement_step=1,
+        )

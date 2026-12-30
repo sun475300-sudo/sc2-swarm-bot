@@ -112,6 +112,7 @@ strategy/atlas_opening.py
 strategy/build_order_optimizer.py
 strategy/late_game_optimizer.py
 strategy/pool_pressure.py
+strategy/pressure_recovery.py
 strategy/proxy_hatchery.py
 strategy/timing_attacks.py
 strategy_manager.py
