@@ -29,6 +29,7 @@ class PoolPressure:
         self.deployed = set()
         self.reserve_since = None
         self.base_health = {}
+        self.escort_health = {}
         self.defend_until = {}
         self.spawn_cleared = False
         self.search_target = None
@@ -295,9 +296,26 @@ class PoolPressure:
         self._send_reserves(waiting)
         return [ling for ling in lings if ling.tag in self.deployed]
 
+    def _escort_threat(self, workers):
+        b = self.bot
+        if b.enemy_race != Race.Zerg or not workers:
+            return None
+        hit = [w for w in workers if w.health < self.escort_health.get(w.tag, w.health)]
+        self.escort_health = {w.tag: w.health for w in workers}
+        if not hit:
+            return None
+        for enemy in b.enemy_units(Unit.ZERGLING):
+            if enemy.is_visible and any(enemy.target_in_range(w) for w in hit):
+                return enemy
+        return None
+
     def _advance(self):
         b = self.bot
         army = [w for w in b.workers if w.tag in self.escorts]
+        threat = self._escort_threat(army)
+        unfinished = (
+            b.enemy_structures(Unit.HATCHERY).not_ready.tags if threat else set()
+        )
         army.extend(self._attackers())
         if not army:
             return
@@ -306,6 +324,13 @@ class PoolPressure:
             if unit.tag in b.unit_tags_received_action:
                 continue
             if unit.is_attacking:
+                if (
+                    threat
+                    and unit.type_id == Unit.ZERGLING
+                    and unit.order_target in unfinished
+                ):
+                    unit.attack(threat)
+                    continue
                 if unit.distance_to(goal) < 12:
                     continue
                 if self._near_order(unit.order_target, goal):

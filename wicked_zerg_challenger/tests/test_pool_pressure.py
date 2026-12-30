@@ -736,3 +736,76 @@ def test_a_later_escort_loss_needs_a_new_roach_sighting(bot):
     bot.workers = bot.workers.filter(lambda worker: worker.tag not in {7, 8})
     bot.supply_workers = 10
     assert pressure._worker_target() == 12
+
+
+def zerg_escort_at_expansion(bot):
+    bot.enemy_race = Race.Zerg
+    pressure = PoolPressure(bot)
+    bot.time = 78
+    pressure._assign_workers()
+    drone = bot.workers[-1]
+    assert drone.tag in pressure.escorts
+    hatch = piece(60, Unit.HATCHERY, x=1)
+    bot.enemy_structures.append(hatch)
+    wave = [piece(i, Unit.ZERGLING, x=2) for i in range(40, 46)]
+    bot.units.extend(wave)
+    for ling in wave:
+        ling.is_attacking = True
+        ling.order_target = hatch.tag
+    return pressure, drone, hatch, wave
+
+
+@pytest.mark.parametrize(
+    "situation",
+    [
+        "attack",
+        "intact",
+        "other_enemy",
+        "distant",
+        "unseen",
+        "miner",
+        "no_escort",
+        "completed_hatchery",
+        "no_enemy",
+        "already_fighting",
+        "other_race",
+        "busy",
+    ],
+)
+def test_zerglings_leave_the_expansion_only_for_an_attacked_escort(bot, situation):
+    pressure, drone, hatch, wave = zerg_escort_at_expansion(bot)
+    if situation == "no_escort":
+        pressure.escorts.clear()
+    if situation == "other_race":
+        bot.enemy_race = Race.Protoss
+    hatch.is_ready = situation == "completed_hatchery"
+    bot.time = 117.8
+    pressure._advance()
+
+    worker = bot.workers.first if situation == "miner" else drone
+    enemy = piece(
+        70,
+        Unit.DRONE if situation == "other_enemy" else Unit.ZERGLING,
+        x=worker.position.x,
+    )
+    enemy.is_visible = situation != "unseen"
+    enemy.target_in_range.side_effect = (
+        lambda unit: unit == worker and situation != "distant"
+    )
+    if situation != "no_enemy":
+        bot.enemy_units.append(enemy)
+    if situation != "intact":
+        worker.health -= 5
+    if situation == "already_fighting":
+        for ling in wave:
+            ling.order_target = enemy.tag
+    if situation == "busy":
+        bot.unit_tags_received_action.update(ling.tag for ling in wave)
+
+    bot.time = 118.4
+    pressure._advance()
+    for ling in wave:
+        if situation == "attack":
+            ling.attack.assert_called_once_with(enemy)
+        else:
+            ling.attack.assert_not_called()
