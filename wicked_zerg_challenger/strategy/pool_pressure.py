@@ -12,6 +12,8 @@ class PoolPressure:
     END_TIME = 540
     WORKER_TARGET = 12
     MIN_MINERS = 5
+    ZERG_MIN_MINERS = 7
+    ZERG_REBUILD_AT = 210
     ESCORT_START = 74
     WAVE_SIZE = 6
     MAX_WAIT = 32
@@ -79,7 +81,7 @@ class PoolPressure:
                     return
 
         self._train_larvae(pool_ready)
-        if b.enemy_race in {Race.Protoss, Race.Terran} and not pool_ready:
+        if not pool_ready and b.enemy_race in {Race.Protoss, Race.Terran, Race.Zerg}:
             return
         if (
             b.minerals >= 340
@@ -88,17 +90,25 @@ class PoolPressure:
         ):
             await b.expand_now()
 
+    def _worker_target(self):
+        b = self.bot
+        if b.enemy_race == Race.Zerg and self.escorts and b.time < self.ZERG_REBUILD_AT:
+            # 호위 손실만 나중에 보충해 본진 채취와 저글링 증원을 유지한다.
+            return self.WORKER_TARGET - len(self.escorts - b.workers.tags)
+        return self.WORKER_TARGET
+
     def _train_larvae(self, pool_ready):
         b = self.bot
         supply = b.supply_left
         pending_overlords = b.already_pending(Unit.OVERLORD)
         workers = b.supply_workers + b.already_pending(Unit.DRONE)
+        worker_target = self._worker_target()
         for larva in b.larva:
             if b.minerals < 50:
                 break
             if larva.tag in b.unit_tags_received_action or not larva.is_ready:
                 continue
-            if workers < self.WORKER_TARGET and supply >= 1:
+            if workers < worker_target and supply >= 1:
                 if self._train(larva, Unit.DRONE):
                     workers += 1
                     supply -= 1
@@ -131,18 +141,27 @@ class PoolPressure:
                 if queen(AbilityId.EFFECT_INJECTLARVA, base) is not False:
                     self.last_inject[base.tag] = b.time
 
+    def _select_escort(self):
+        b = self.bot
+        if b.enemy_race == Race.Zerg:
+            if self.attacking or not b.structures(Unit.SPAWNINGPOOL).ready:
+                return
+            miners = self.ZERG_MIN_MINERS
+        elif b.enemy_race == Race.Terran:
+            miners = self.MIN_MINERS
+        else:
+            return
+
+        self.escort_sent = True
+        limit = max(0, min(self.WORKER_TARGET, b.workers.amount) - miners)
+        free = [w for w in b.workers if w.tag not in b.unit_tags_received_action]
+        free.sort(key=lambda worker: worker.distance_to(self.spawn))
+        self.escorts = {worker.tag for worker in free[:limit]}
+
     def _assign_workers(self):
         b = self.bot
-        if (
-            b.enemy_race == Race.Terran
-            and not self.escort_sent
-            and b.time >= self.ESCORT_START
-        ):
-            self.escort_sent = True
-            limit = min(7, max(0, b.workers.amount - self.MIN_MINERS))
-            free = [w for w in b.workers if w.tag not in b.unit_tags_received_action]
-            free.sort(key=lambda worker: worker.distance_to(self.spawn))
-            self.escorts = {worker.tag for worker in free[:limit]}
+        if not self.escort_sent and b.time >= self.ESCORT_START:
+            self._select_escort()
 
         for worker in b.workers.idle:
             if (

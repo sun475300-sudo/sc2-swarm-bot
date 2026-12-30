@@ -89,9 +89,10 @@ async def test_first_pool_reserves_minerals_and_is_not_reordered(bot):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "race, count", [(Race.Terran, 7), (Race.Zerg, 0), (Race.Protoss, 0)]
+    "race, count",
+    [(Race.Terran, 7), (Race.Zerg, 5), (Race.Protoss, 0), (Race.Random, 0)],
 )
-async def test_only_terran_gets_a_limited_escort(bot, race, count):
+async def test_opening_sends_a_single_limited_escort(bot, race, count):
     bot.enemy_race = race
     bot.time = 74
     pressure = PoolPressure(bot)
@@ -180,7 +181,7 @@ async def test_pressure_hands_control_back_after_opening(bot):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("race", [Race.Protoss, Race.Terran])
+@pytest.mark.parametrize("race", [Race.Protoss, Race.Terran, Race.Zerg])
 async def test_first_expansion_cannot_spend_the_opening_army_budget(bot, race):
     bot.enemy_race = race
     bot.time = 62
@@ -219,7 +220,7 @@ async def test_first_expansion_cannot_spend_the_opening_army_budget(bot, race):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("race", [Race.Protoss, Race.Terran])
+@pytest.mark.parametrize("race", [Race.Protoss, Race.Terran, Race.Zerg])
 async def test_pool_builder_on_the_way_keeps_the_same_reserve(bot, race):
     bot.enemy_race = race
     bot.minerals = 350
@@ -230,18 +231,38 @@ async def test_pool_builder_on_the_way_keeps_the_same_reserve(bot, race):
     bot.expand_now.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_zerg_opening_keeps_its_first_expansion_timing(bot):
+def test_zerg_escort_waits_for_the_pool_and_keeps_miners(bot):
     bot.enemy_race = Race.Zerg
-    bot.time = 62
-    bot.minerals = 350
+    bot.time = 74
     bot.structures.first.is_ready = False
-    await PoolPressure(bot).on_step()
-    bot.expand_now.assert_awaited_once()
+    pressure = PoolPressure(bot)
+    pressure._assign_workers()
+    assert not pressure.escort_sent
+    assert not pressure.escorts
+
+    bot.structures.first.is_ready = True
+    bot.workers = Units(bot.workers[:10], bot)
+    bot.unit_tags_received_action.add(9)
+    pressure._assign_workers()
+    assert pressure.escorts == {6, 7, 8}
+    pressure._advance()
+    bot.workers[-1].attack.assert_not_called()
+    assert sum(w.attack.called for w in bot.workers) == 3
+
+
+def test_zerg_escort_never_leaves_after_the_first_wave(bot):
+    bot.enemy_race = Race.Zerg
+    bot.time = 150
+    pressure = PoolPressure(bot)
+    pressure.attacking = True
+    pressure._assign_workers()
+    assert not pressure.escorts
 
 
 @pytest.mark.asyncio
-async def test_terran_escort_leaves_shortly_before_the_first_lings(bot):
+@pytest.mark.parametrize("race, count", [(Race.Terran, 7), (Race.Zerg, 5)])
+async def test_escort_leaves_shortly_before_the_first_lings(bot, race, count):
+    bot.enemy_race = race
     pressure = PoolPressure(bot)
     for second in (59, 65, 73.9):
         bot.time = second
@@ -251,7 +272,7 @@ async def test_terran_escort_leaves_shortly_before_the_first_lings(bot):
 
     bot.time = 74
     await pressure.on_step()
-    assert sum(worker.attack.called for worker in bot.workers) == 7
+    assert sum(worker.attack.called for worker in bot.workers) == count
     bot.time = 84
     squad = [piece(tag, Unit.ZERGLING) for tag in range(40, 46)]
     bot.units.extend(squad)
@@ -449,3 +470,64 @@ def test_late_first_wave_keeps_the_opening_time_limit(bot):
     bot.time = 131
     pressure._advance()
     ling.attack.assert_called_once_with(bot.enemy_start_locations[0])
+
+
+@pytest.mark.parametrize(
+    "time, survivors, supply, expected",
+    [
+        (139.6, 0, 7, Unit.ZERGLING),
+        (150, 2, 9, Unit.ZERGLING),
+        (150, 2, 8, Unit.DRONE),
+        (150, 0, 6, Unit.DRONE),
+        (209.9, 0, 7, Unit.ZERGLING),
+        (210, 0, 7, Unit.DRONE),
+    ],
+)
+def test_only_fallen_zerg_escorts_can_wait_for_replacements(
+    bot, time, survivors, supply, expected
+):
+    bot.enemy_race = Race.Zerg
+    bot.time = time
+    pressure = PoolPressure(bot)
+    pressure.escorts = {7, 8, 9, 10, 11}
+    pressure.escort_sent = True
+    bot.supply_workers = supply
+    miners = bot.workers[: supply - survivors]
+    bot.workers = Units(miners + bot.workers[7 : 7 + survivors], bot)
+    bot.larva = Units(bot.larva[:1], bot)
+
+    pressure._train_larvae(pool_ready=True)
+    bot.larva.first.train.assert_called_once_with(expected)
+
+
+@pytest.mark.parametrize("race", [Race.Terran, Race.Zerg])
+def test_worker_losses_without_a_zerg_escort_are_replaced_immediately(bot, race):
+    bot.enemy_race = race
+    bot.time = 150
+    bot.supply_workers = 10
+    bot.workers = Units(bot.workers[:10], bot)
+    pressure = PoolPressure(bot)
+    if race == Race.Terran:
+        pressure.escorts = {10, 11}
+        pressure.escort_sent = True
+
+    pressure._train_larvae(pool_ready=True)
+    for larva in bot.larva[:2]:
+        larva.train.assert_called_once_with(Unit.DRONE)
+    bot.larva[2].train.assert_called_once_with(Unit.ZERGLING)
+
+
+def test_zerg_escort_keeps_pending_worker_and_supply_orders(bot):
+    bot.enemy_race = Race.Zerg
+    bot.time = 160
+    bot.supply_workers = 6
+    bot.supply_left = 2
+    bot.workers = Units(bot.workers[:6], bot)
+    bot.larva = Units(bot.larva[:2], bot)
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.DRONE)
+    pressure = PoolPressure(bot)
+    pressure.escorts = {7, 8, 9, 10, 11}
+    pressure.escort_sent = True
+    pressure._train_larvae(pool_ready=True)
+    bot.larva[0].train.assert_called_once_with(Unit.OVERLORD)
+    bot.larva[1].train.assert_called_once_with(Unit.ZERGLING)
