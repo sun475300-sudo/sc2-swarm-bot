@@ -688,3 +688,126 @@ def test_unrelated_engine_errors_are_not_auto_retried(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="No result"):
         runner.play(tmp_path, tmp_path, make_plan(), 1)
     assert len(trial.runs(tmp_path / "001")) == 1
+
+
+SC2_API_ERROR = (
+    "404, message='Invalid response status', url='ws://127.0.0.1:43483/sc2api'"
+)
+
+
+def api_failure(target, report, error=SC2_API_ERROR, prefix="", status=2):
+    game = dict(report["games"][0], result="error", won=False, error=error)
+    failed = dict(
+        report,
+        games=[game],
+        status="failed",
+        evidence="unvalidated",
+        errors=1,
+        completed_games=0,
+        wins=0,
+    )
+    (target / "result.json").write_text(json.dumps(failed))
+    (target / "match.log").write_text(f"{prefix}ERROR: Match failed: {error}\n")
+    raise runner.subprocess.CalledProcessError(status, ["runner"])
+
+
+def test_local_api_rejection_retries_same_slot_and_counts_the_loss(monkeypatch, outcome):
+    plan, folder, report, metadata = outcome
+    directory = plan.folder(folder.parents[1])
+    calls = []
+
+    def execute(command, target):
+        calls.append((command, target))
+        if len(calls) == 1:
+            api_failure(target, report)
+        report.update(wins=0, losses=1)
+        report["games"][0].update(result="LOSS", won=False)
+        metadata["Players"][0]["Result"] = "Loss"
+        metadata["Players"][1]["Result"] = "Win"
+        (target / "result.json").write_text(json.dumps(report))
+        (target / trial.REPLAY).write_bytes(b"test fixture")
+        return False
+
+    monkeypatch.setattr(runner, "_execute_game", execute)
+    row = runner.play(directory, directory, plan, 1)
+    assert row["result"] == "LOSS" and row["attempts"] == 2
+    assert row["random_seed"] == 10000
+    assert [p.name for _, p in calls] == ["run-01", "run-02"]
+    assert calls[0][0][:-3] == calls[1][0][:-3]
+    assert trial.read_match(plan, directory, 1) == row
+    assert SC2_API_ERROR in (calls[0][1] / "result.json").read_text()
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "Client status changed to Status.launched (was None)\n",
+        "Creating new game\n",
+        INIT_LINE,
+        IN_GAME,
+        "sc2.main:_play_game:225 - Player 1 - Bot (Zerg)\n",
+        "on_start complete. Enemy race: None\n",
+        "on_start: Initializing all managers...\n",
+        "INFO: Result: LOSS\n",
+    ],
+)
+def test_local_api_error_after_launch_stops_the_trial(monkeypatch, outcome, prefix):
+    plan, folder, report, _ = outcome
+    directory = plan.folder(folder.parents[1])
+
+    def execute(command, target):
+        api_failure(target, report, prefix=prefix)
+
+    monkeypatch.setattr(runner, "_execute_game", execute)
+    with pytest.raises(runner.subprocess.CalledProcessError):
+        runner.play(directory, directory, plan, 1)
+    assert len(trial.runs(directory / "001")) == 1
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "wrong_url",
+        "wrong_host",
+        "wrong_status",
+        "no_report",
+        "mismatched",
+        "wrong_seed",
+        "replay",
+        "twice",
+    ],
+)
+def test_local_api_retry_needs_matching_evidence_and_stops_at_two_attempts(
+    monkeypatch, outcome, case
+):
+    plan, folder, report, _ = outcome
+    directory = plan.folder(folder.parents[1])
+
+    def execute(command, target):
+        error = SC2_API_ERROR
+        if case == "wrong_url":
+            error = error.replace("/sc2api", "/map")
+        if case == "wrong_host":
+            error = error.replace("127.0.0.1", "example.invalid")
+        if case == "wrong_seed":
+            report["games"][0]["random_seed"] += 1
+        if case == "replay":
+            (target / "other.SC2Replay").touch()
+        try:
+            status = 1 if case == "wrong_status" else 2
+            api_failure(target, report, error=error, status=status)
+        finally:
+            if case == "no_report":
+                (target / "result.json").unlink()
+            if case == "mismatched":
+                (target / "match.log").write_text("ERROR: Match failed: map error\n")
+
+    monkeypatch.setattr(runner, "_execute_game", execute)
+    expected = (
+        ValueError
+        if case in {"wrong_seed", "twice"}
+        else runner.subprocess.CalledProcessError
+    )
+    with pytest.raises(expected):
+        runner.play(directory, directory, plan, 1)
+    assert len(trial.runs(directory / "001")) == (2 if case == "twice" else 1)

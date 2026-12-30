@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -27,6 +28,10 @@ RUNNER = Path("wicked_zerg_challenger/run_mass_test.py")
 NUMBERS = range(1, WINDOW_SIZE + 1)
 STARTUP_CHECK_SECONDS = 120
 INIT_LINE = "Client status changed to Status.init_game (was Status.launched)"
+LOCAL_API_404 = re.compile(
+    r"404, message='Invalid response status', "
+    r"url='ws://127\.0\.0\.1:[0-9]{1,5}/sc2api'"
+)
 
 
 def _now():
@@ -142,16 +147,17 @@ def resolve_plan(stage, sha, retry, history, series=1):
     return plan
 
 
-def _startup_log(target):
+def _pre_game_log(target):
     log = target / "match.log"
     if not log.is_file() or log.stat().st_size > 65536:
         return None
     text = log.read_text(encoding="utf-8", errors="replace")
-    if INIT_LINE not in text or any(
+    if any(
         mark in text
         for mark in (
             "Status.in_game",
-            "on_start:",
+            "sc2.main:_play_game:",
+            "on_start",
             "[BUILD_COMPLETE]",
             "Result for player",
             "Result:",
@@ -162,6 +168,30 @@ def _startup_log(target):
     if any(p.suffix.lower() == ".sc2replay" for p in target.iterdir()):
         return None
     return text
+
+
+def _startup_log(target):
+    text = _pre_game_log(target)
+    return text if text and INIT_LINE in text else None
+
+
+def _local_api_rejected(target):
+    text = _pre_game_log(target)
+    if not text or "Status." in text or "Creating new game" in text:
+        return False
+    path = target / "result.json"
+    if not path.is_file():
+        return False
+    report = json.loads(path.read_text(encoding="utf-8"))
+    (game,) = report["games"]
+    error = game.get("error")
+    return (
+        report["status"] == "failed"
+        and game["result"] == "error"
+        and isinstance(error, str)
+        and LOCAL_API_404.fullmatch(error) is not None
+        and f"ERROR: Match failed: {error}" in text.splitlines()
+    )
 
 
 def _stop_stalled_engine(process, target, prior):
@@ -241,18 +271,28 @@ def _game_command(source, game, target):
     ]
 
 
+def _run_and_check_retry(command, target):
+    """경기가 시작되기 전 멈춤이나 로컬 연결 거부만 재시도 후보로 둔다."""
+    try:
+        return _execute_game(command, target) and bool(_startup_log(target))
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 2 and _local_api_rejected(target):
+            return True
+        raise
+
+
 def play(source, directory, plan, number):
     game = plan.match(number)
     for attempt in range(2):
         target = next_run(directory / f"{number:03}")
         target.mkdir(parents=True)
-        stopped = _execute_game(_game_command(source, game, target), target)
+        retry = _run_and_check_retry(_game_command(source, game, target), target)
         row = read_match(plan, directory, number)
         if row is not None:
             return row
-        if attempt or not stopped or not _startup_log(target):
+        if attempt or not retry:
             break
-        print(_now(), "Retrying stalled SC2 startup", game["random_seed"], flush=True)
+        print(_now(), "Retrying SC2 startup", game["random_seed"], flush=True)
     raise ValueError(f"No result at {target}")
 
 
