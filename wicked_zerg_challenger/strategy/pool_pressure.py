@@ -13,6 +13,9 @@ class PoolPressure:
     WORKER_TARGET = 12
     MIN_MINERS = 5
     ESCORT_START = 74
+    WAVE_SIZE = 6
+    MAX_WAIT = 32
+    DEFENSE_GRACE = 2
 
     def __init__(self, bot):
         self.bot = bot
@@ -20,6 +23,10 @@ class PoolPressure:
         self.escorts = set()
         self.escort_sent = False
         self.attacking = False
+        self.deployed = set()
+        self.reserve_since = None
+        self.base_health = {}
+        self.defend_until = {}
         self.spawn_cleared = False
         self.search_target = None
         self.search_index = 0
@@ -173,13 +180,85 @@ class PoolPressure:
             self.search_until = b.time + 17
         return self.search_target
 
-    def _advance(self):
+    def _base_threat(self):
+        b = self.bot
+        # 적의 무기 재사용 시간은 보이지 않으므로 실제 피해를 기지별로 확인한다.
+        damaged = []
+        for base in b.townhalls:
+            if base.health < self.base_health.get(base.tag, base.health):
+                self.defend_until[base.tag] = b.time + self.DEFENSE_GRACE
+            self.base_health[base.tag] = base.health
+            if b.time < self.defend_until.get(base.tag, 0):
+                damaged.append(base)
+        if not damaged:
+            return None
+        for enemy in b.enemy_units:
+            if (
+                enemy.is_visible
+                and not enemy.is_flying
+                and enemy.can_attack_ground
+                and any(enemy.target_in_range(base) for base in damaged)
+            ):
+                return enemy
+        return None
+
+    @staticmethod
+    def _near_order(order, goal):
+        return isinstance(order, Point2) and order.distance_to(goal) < 2
+
+    def _send_reserves(self, waiting):
+        threat = self._base_threat()
+        if not waiting:
+            self.reserve_since = None
+            return
+
+        b = self.bot
+        if threat is not None:
+            for ling in waiting:
+                if ling.is_attacking and (
+                    ling.order_target == threat.tag
+                    or self._near_order(ling.order_target, threat.position)
+                ):
+                    continue
+                ling.attack(threat.position)
+            return
+
+        if self.reserve_since is None:
+            self.reserve_since = b.time
+        expired = (
+            b.time - self.reserve_since >= self.MAX_WAIT
+            if self.attacking
+            else b.time > 130
+        )
+        if len(waiting) >= self.WAVE_SIZE or expired or self.spawn_cleared:
+            self.deployed.update(ling.tag for ling in waiting)
+            self.attacking = True
+            self.reserve_since = None
+
+    def _attackers(self):
         b = self.bot
         lings = b.units(Unit.ZERGLING)
-        self.attacking = self.attacking or len(lings) >= 6 or b.time > 130
+        if b.enemy_race != Race.Protoss:
+            self.attacking = (
+                self.attacking or len(lings) >= self.WAVE_SIZE or b.time > 130
+            )
+            return lings if self.attacking else []
+
+        # 이미 전진 중인 부대와 새로 태어난 증원 병력은 따로 센다.
+        self.deployed.intersection_update(lings.tags)
+        waiting = [
+            ling
+            for ling in lings
+            if ling.tag not in self.deployed
+            and ling.tag not in b.unit_tags_received_action
+        ]
+        self._send_reserves(waiting)
+        return [ling for ling in lings if ling.tag in self.deployed]
+
+    def _advance(self):
+        b = self.bot
         army = [w for w in b.workers if w.tag in self.escorts]
-        if self.attacking:
-            army.extend(lings)
+        army.extend(self._attackers())
         if not army:
             return
         goal = self._target()
@@ -189,7 +268,6 @@ class PoolPressure:
             if unit.is_attacking:
                 if unit.distance_to(goal) < 12:
                     continue
-                order = unit.order_target
-                if isinstance(order, Point2) and order.distance_to(goal) < 2:
+                if self._near_order(unit.order_target, goal):
                     continue
             unit.attack(goal)

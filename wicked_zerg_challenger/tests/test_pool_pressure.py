@@ -28,6 +28,7 @@ def piece(tag, kind, x=5):
         is_ready=True,
         is_flying=False,
         is_attacking=False,
+        health=1500,
         energy=0,
     )
     unit.train.return_value = True
@@ -63,6 +64,7 @@ def bot():
     b.larva = Units([piece(i, Unit.LARVA) for i in range(21, 25)], b)
     b.structures = Units([piece(30, Unit.SPAWNINGPOOL)], b)
     b.enemy_structures = Units([], b)
+    b.enemy_units = Units([], b)
     b.mineral_field = Units([], b)
     return b
 
@@ -255,3 +257,195 @@ async def test_terran_escort_leaves_shortly_before_the_first_lings(bot):
     bot.units.extend(squad)
     await pressure.on_step()
     assert all(u.attack.called for u in squad)
+
+
+def protoss_wave(bot):
+    bot.enemy_race = Race.Protoss
+    pressure = PoolPressure(bot)
+    bot.time = 116
+    first = [piece(tag, Unit.ZERGLING) for tag in range(40, 52)]
+    bot.units.extend(first)
+    pressure._advance()
+    assert all(ling.attack.called for ling in first)
+    return pressure, first
+
+
+def test_new_pairs_regroup_after_the_first_attack(bot):
+    pressure, first = protoss_wave(bot)
+    first[0].attack.reset_mock()
+    for ling in first[1:]:
+        bot.units.remove(ling)
+    reserve = [piece(tag, Unit.ZERGLING) for tag in range(52, 58)]
+    bot.time = 148
+    bot.units.extend(reserve[:2])
+    pressure._advance()
+    first[0].attack.assert_called_once_with(bot.enemy_start_locations[0])
+    assert not any(ling.attack.called for ling in reserve)
+
+    bot.time = 149
+    bot.units.remove(first[0])
+    bot.units.extend(reserve[2:4])
+    pressure._advance()
+    assert not any(ling.attack.called for ling in reserve)
+
+    bot.time = 150
+    bot.units.extend(reserve[4:])
+    pressure._advance()
+    for ling in reserve:
+        ling.attack.assert_called_once_with(bot.enemy_start_locations[0])
+
+
+def ground_enemy(bot):
+    enemy = piece(70, Unit.ZEALOT, x=7)
+    enemy.is_visible = True
+    enemy.can_attack_ground = True
+    enemy.weapon_cooldown = 0
+    enemy.target_in_range.side_effect = lambda unit: unit == bot.townhalls.first
+    bot.enemy_units.append(enemy)
+    return enemy
+
+
+def test_reinforcements_handle_a_ground_attack_without_waiting_for_the_squad(bot):
+    pressure, _ = protoss_wave(bot)
+    defender = piece(60, Unit.ZERGLING)
+    enemy = ground_enemy(bot)
+    bot.units.append(defender)
+    bot.townhalls.first.health = 1486.17
+    bot.time = 148
+    pressure._advance()
+    defender.attack.assert_called_once_with(enemy.position)
+    defender.is_attacking = True
+    defender.order_target = enemy.position
+    pressure._advance()
+    defender.order_target = enemy.position.offset((0, 0.344))
+    pressure._advance()
+    defender.order_target = enemy.tag
+    pressure._advance()
+    assert defender.attack.call_count == 1
+
+
+def test_damage_keeps_a_full_wave_home_between_hits_then_expires(bot):
+    pressure, _ = protoss_wave(bot)
+    enemy = ground_enemy(bot)
+    bot.time = 148
+    bot.townhalls.first.health = 1486.17
+    pressure._advance()
+    wave = [piece(tag, Unit.ZERGLING) for tag in range(60, 66)]
+    bot.units.extend(wave)
+    bot.time = 148.54
+    bot.townhalls.first.health = 1486.38
+    pressure._advance()
+    for ling in wave:
+        ling.attack.assert_called_once_with(enemy.position)
+    bot.time = 151
+    pressure._advance()
+    for ling in wave:
+        ling.attack.assert_called_with(bot.enemy_start_locations[0])
+
+
+@pytest.mark.parametrize(
+    "condition", ["air", "snapshot", "distant", "harmless", "idle", "other_base"]
+)
+def test_non_attacker_does_not_redirect_a_waiting_pair(bot, condition):
+    other = piece(22, Unit.HATCHERY, x=35)
+    bot.townhalls.append(other)
+    pressure, _ = protoss_wave(bot)
+    ling = piece(60, Unit.ZERGLING)
+    enemy = ground_enemy(bot)
+    enemy.is_visible = condition != "snapshot"
+    enemy.is_flying = condition == "air"
+    enemy.can_attack_ground = condition != "harmless"
+    if condition == "distant":
+        enemy.target_in_range.side_effect = lambda unit: False
+    if condition == "other_base":
+        other.health -= 14
+    elif condition != "idle":
+        bot.townhalls.first.health -= 14
+    bot.units.append(ling)
+    bot.time = 148
+    pressure._advance()
+    ling.attack.assert_not_called()
+
+
+def test_protoss_first_six_march_then_the_next_three_pairs_leave_together(bot):
+    bot.enemy_race = Race.Protoss
+    pressure = PoolPressure(bot)
+    first = [piece(tag, Unit.ZERGLING) for tag in range(40, 46)]
+    bot.units.extend(first)
+    bot.time = 83.6
+    pressure._advance()
+    assert all(ling.attack.called for ling in first)
+    waiting = []
+    for index, second in enumerate((94.3, 105, 115.7)):
+        bot.time = second
+        pair = [piece(50 + 2 * index + j, Unit.ZERGLING) for j in range(2)]
+        bot.units.extend(pair)
+        waiting.extend(pair)
+        pressure._advance()
+        assert [ling.attack.called for ling in waiting] == [index == 2] * len(waiting)
+
+
+def test_small_wave_cannot_wait_forever_or_reuse_a_previous_timer(bot):
+    pressure, _ = protoss_wave(bot)
+    lost = piece(61, Unit.ZERGLING)
+    bot.units.append(lost)
+    bot.time = 145
+    pressure._advance()
+    bot.units.remove(lost)
+    bot.time = 155
+    pressure._advance()
+    reserve = piece(62, Unit.ZERGLING)
+    bot.units.append(reserve)
+    for second in (171, 202.9):
+        bot.time = second
+        pressure._advance()
+        reserve.attack.assert_not_called()
+    bot.time = 203
+    pressure._advance()
+    reserve.attack.assert_called_once_with(bot.enemy_start_locations[0])
+
+
+def test_occupied_ling_cannot_trigger_a_short_wave(bot):
+    pressure, _ = protoss_wave(bot)
+    wave = [piece(tag, Unit.ZERGLING) for tag in range(80, 86)]
+    bot.units.extend(wave)
+    bot.unit_tags_received_action.add(wave[0].tag)
+    bot.time = 150
+    pressure._advance()
+    assert not any(ling.attack.called for ling in wave)
+    bot.unit_tags_received_action.clear()
+    pressure._advance()
+    assert all(ling.attack.called for ling in wave)
+
+
+@pytest.mark.parametrize("race", [Race.Terran, Race.Zerg])
+def test_other_races_keep_continuous_reinforcement(bot, race):
+    bot.enemy_race = race
+    bot.time = 140
+    ling = piece(61, Unit.ZERGLING)
+    bot.units.append(ling)
+    PoolPressure(bot)._advance()
+    ling.attack.assert_called_once_with(bot.enemy_start_locations[0])
+
+
+def test_reinforcements_keep_searching_once_enemy_start_is_cleared(bot):
+    pressure, _ = protoss_wave(bot)
+    pressure.spawn_cleared = True
+    ling = piece(85, Unit.ZERGLING)
+    bot.time = 160
+    bot.units.append(ling)
+    pressure._advance()
+    ling.attack.assert_called_once_with(Point2((76, 4)))
+
+
+def test_late_first_wave_keeps_the_opening_time_limit(bot):
+    bot.enemy_race = Race.Protoss
+    pressure = PoolPressure(bot)
+    ling = piece(85, Unit.ZERGLING)
+    bot.units.append(ling)
+    bot.time = 130
+    pressure._advance()
+    ling.attack.assert_not_called()
+    bot.time = 131
+    pressure._advance()
+    ling.attack.assert_called_once_with(bot.enemy_start_locations[0])
