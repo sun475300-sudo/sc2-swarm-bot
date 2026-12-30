@@ -22,6 +22,8 @@ class PoolPressure:
         self.bot = bot
         self.spawn = bot.enemy_start_locations[0]
         self.escorts = set()
+        self.unreplaced_escorts = 0
+        self.stagger_replacements = False
         self.escort_sent = False
         self.attacking = False
         self.deployed = set()
@@ -91,9 +93,26 @@ class PoolPressure:
 
     def _worker_target(self) -> int:
         b = self.bot
-        if self.escorts and b.time < self.ESCORT_REBUILD_AT:
-            # 호위 손실만 나중에 보충해 본진 채취와 저글링 증원을 유지한다.
-            return self.WORKER_TARGET - len(self.escorts - b.workers.tags)
+        if self.escorts:
+            fallen = self.escorts - b.workers.tags
+            self.escorts.difference_update(fallen)
+            self.unreplaced_escorts += len(fallen)
+        if b.time < self.ESCORT_REBUILD_AT:
+            return self.WORKER_TARGET - self.unreplaced_escorts
+        if b.enemy_race != Race.Zerg or not self.unreplaced_escorts:
+            return self.WORKER_TARGET
+
+        # 완성된 일벌레만 호위 보충으로 계산해 이후 본진 손실을 즉시 복구한다.
+        shortage = max(0, self.WORKER_TARGET - b.supply_workers)
+        self.unreplaced_escorts = min(self.unreplaced_escorts, shortage)
+        # 교전 중 시야가 끊겨도 이번 보충이 끝날 때까지 저글링 생산을 유지한다.
+        if not self.unreplaced_escorts:
+            self.stagger_replacements = False
+        elif b.enemy_units(Unit.ROACH).visible.amount >= 2:
+            self.stagger_replacements = True
+        if self.stagger_replacements:
+            immediate = self.WORKER_TARGET - self.unreplaced_escorts
+            return max(immediate, b.supply_workers + 1)
         return self.WORKER_TARGET
 
     def _train_larvae(self, pool_ready):

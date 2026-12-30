@@ -609,3 +609,130 @@ async def test_protoss_escort_does_not_count_toward_the_first_six_lings(bot):
     await pressure.on_step()
     for ling in lings:
         ling.attack.assert_called_once_with(bot.enemy_start_locations[0])
+
+
+def show_roaches(bot, visible):
+    for i in range(2):
+        roach = piece(70 + i, Unit.ROACH)
+        roach.is_visible = i < visible
+        bot.enemy_units.append(roach)
+
+
+@pytest.mark.parametrize(
+    "race, miners, survivors, pending, drones",
+    [
+        (Race.Zerg, 7, 0, 0, 1),
+        (Race.Zerg, 7, 0, 1, 0),
+        (Race.Zerg, 7, 2, 0, 1),
+        (Race.Zerg, 5, 2, 0, 2),
+        (Race.Zerg, 5, 2, 1, 1),
+        (Race.Zerg, 5, 5, 0, 2),
+        (Race.Protoss, 7, 0, 0, 4),
+        (Race.Terran, 5, 0, 0, 4),
+    ],
+)
+def test_rebuilding_zerg_escorts_leaves_larvae_for_reinforcements(
+    bot, race, miners, survivors, pending, drones
+):
+    bot.enemy_race = race
+    bot.time = 78
+    pressure = PoolPressure(bot)
+    pressure._assign_workers()
+
+    bot.time = 210
+    show_roaches(bot, 2)
+    bot.workers = Units(bot.workers[:miners] + bot.workers[7 : 7 + survivors], bot)
+    bot.supply_workers = miners + survivors
+    bot.already_pending.side_effect = lambda kind: pending if kind == Unit.DRONE else 0
+    pressure._train_larvae(pool_ready=True)
+
+    for index, larva in enumerate(bot.larva):
+        expected = Unit.DRONE if index < drones else Unit.ZERGLING
+        larva.train.assert_called_once_with(expected)
+
+
+@pytest.mark.parametrize("recovered", [3, 5])
+def test_recovered_zerg_escort_losses_do_not_delay_new_miner_replacements(
+    bot, recovered
+):
+    bot.enemy_race = Race.Zerg
+    bot.time = 78
+    pressure = PoolPressure(bot)
+    pressure._assign_workers()
+
+    bot.time = 290
+    show_roaches(bot, 2)
+    bot.workers = Units(
+        bot.workers[:7] + [piece(100 + i, Unit.DRONE) for i in range(recovered)], bot
+    )
+    bot.supply_workers = len(bot.workers)
+    assert pressure._worker_target() == min(12, bot.supply_workers + 1)
+
+    bot.time = 300
+    bot.workers = Units(bot.workers[2:], bot)
+    bot.supply_workers = len(bot.workers)
+    pressure._train_larvae(pool_ready=True)
+    for larva in bot.larva[:2]:
+        larva.train.assert_called_once_with(Unit.DRONE)
+    bot.larva[2].train.assert_called_once_with(Unit.ZERGLING)
+
+
+@pytest.mark.parametrize("visible", [0, 1])
+def test_incomplete_roach_sightings_keep_normal_drone_recovery(bot, visible):
+    bot.enemy_race = Race.Zerg
+    bot.time = 78
+    pressure = PoolPressure(bot)
+    pressure._assign_workers()
+    bot.workers = Units(bot.workers[:7], bot)
+    bot.supply_workers = 7
+    bot.time = 210
+    show_roaches(bot, visible)
+    pressure._train_larvae(pool_ready=True)
+    for larva in bot.larva:
+        larva.train.assert_called_once_with(Unit.DRONE)
+
+
+def test_roach_response_survives_lost_sight_until_the_escort_is_rebuilt(bot):
+    bot.enemy_race = Race.Zerg
+    bot.time = 78
+    pressure = PoolPressure(bot)
+    pressure._assign_workers()
+
+    bot.time = 210
+    bot.workers = Units(bot.workers[:7], bot)
+    bot.supply_workers = 7
+    assert pressure._worker_target() == 12
+    bot.time = 211.1
+    show_roaches(bot, 2)
+    assert pressure._worker_target() == 8
+    bot.time = 226.6
+    bot.enemy_units.clear()
+    bot.workers.append(piece(90, Unit.DRONE))
+    bot.supply_workers = 8
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.DRONE)
+    pressure._train_larvae(pool_ready=True)
+    for larva in bot.larva:
+        larva.train.assert_called_once_with(Unit.ZERGLING)
+
+
+def test_a_later_escort_loss_needs_a_new_roach_sighting(bot):
+    bot.enemy_race = Race.Zerg
+    bot.time = 78
+    pressure = PoolPressure(bot)
+    pressure._assign_workers()
+    bot.workers = Units(bot.workers[:9], bot)
+    bot.supply_workers = 9
+    bot.time = 215
+    show_roaches(bot, 2)
+    assert pressure._worker_target() == 10
+
+    bot.enemy_units.clear()
+    bot.time = 290
+    bot.workers.extend(piece(i, Unit.DRONE) for i in range(90, 93))
+    bot.supply_workers = 12
+    assert pressure._worker_target() == 12
+
+    bot.time = 300
+    bot.workers = bot.workers.filter(lambda worker: worker.tag not in {7, 8})
+    bot.supply_workers = 10
+    assert pressure._worker_target() == 12
