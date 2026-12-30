@@ -162,6 +162,7 @@ class StrategyManagerV2(StrategyManager):
             self.current_phase = GamePhase.EARLY
         self.defense_mode_start_time = 0.0
         self.last_major_attack_time = 0.0
+        self.last_defense_timeout_time = 0.0
 
     def update(self) -> None:
         """Enhanced update with V2 features"""

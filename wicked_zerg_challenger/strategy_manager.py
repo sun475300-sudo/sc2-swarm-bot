@@ -426,6 +426,7 @@ class StrategyManager:
         # Defense mode tracking (auto-exit after no attack for 120s)
         self.defense_mode_start_time = 0.0
         self.last_major_attack_time = 0.0
+        self.last_defense_timeout_time = 0.0
         self.defense_mode_timeout = 120.0  # seconds with no attack before exiting
 
         # Rogue Tactics 연동
@@ -1036,9 +1037,14 @@ class StrategyManager:
             self.last_major_attack_time = game_time
             return
 
-        # 정찰이나 병력 열세로 방어에 들어가면 직전 공격이 없을 수 있다.
-        last_threat = max(self.defense_mode_start_time, self.last_major_attack_time)
-        if game_time - last_threat >= self.defense_mode_timeout:
+        # 방어 모드가 직접 다시 설정돼도 직전 해제 직후에 또 해제하지 않는다.
+        timeout_start = max(
+            self.defense_mode_start_time,
+            self.last_major_attack_time,
+            self.last_defense_timeout_time,
+        )
+        if game_time - timeout_start >= self.defense_mode_timeout:
+            self.last_defense_timeout_time = game_time
             self.current_mode = StrategyMode.NORMAL
             self._reset_min_army_for_attack()
             self.emergency_spine_requested = False
