@@ -1114,6 +1114,9 @@ def test_enemy_ling_pack_keeps_first_roaches_home_through_the_short_timeout(bot)
     assert not any(u.attack.called for u in bot.units)
     bot.units.append(piece(70, Unit.ROACH))
     pressure._advance()
+    assert not any(u.attack.called for u in bot.units)
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(71, 77))
+    pressure._advance()
     for unit in bot.units({Unit.ZERGLING, Unit.ROACH}):
         unit.attack.assert_called_once_with(pressure.spawn)
 
@@ -1198,3 +1201,51 @@ async def test_escorts_away_from_home_do_not_fund_gas_or_builders(bot):
     pressure.escorts.remove(7)
     pressure.recovery.assign_gas(pressure.escorts)
     assert sum(w.gather.called for w in bot.workers) == 1
+
+
+@pytest.mark.parametrize("ling_swarm", [False, True])
+def test_zerg_recovery_holds_two_waves_until_a_dozen_roaches_are_ready(bot, ling_swarm):
+    pressure = recovery_army(bot)
+    bot.enemy_race = Race.Zerg
+    pressure.recovery.ling_swarm = ling_swarm
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(40, 51))
+    front = piece(61, Unit.ROACH, 95)
+    bot.units.append(front)
+    pressure.deployed.add(front.tag)
+    pressure._advance()
+    front.attack.assert_called_once_with(pressure.spawn)
+    assert not any(u.attack.called for u in bot.units(Unit.ROACH)[:-1])
+    bot.units.append(piece(62, Unit.ROACH))
+    pressure._advance()
+    for unit in bot.units(Unit.ROACH):
+        assert unit.attack.called
+
+
+def test_zerg_recovery_has_a_deadline_even_when_roach_production_stops(bot):
+    pressure = recovery_army(bot)
+    bot.enemy_race = Race.Zerg
+    bot.time = 175
+    roach = piece(44, Unit.ROACH)
+    bot.units.append(roach)
+    pressure._advance()
+    bot.time += 223
+    pressure._advance()
+    roach.attack.assert_not_called()
+    bot.time += 1
+    pressure._advance()
+    roach.attack.assert_called_once_with(pressure.spawn)
+
+
+def test_waiting_roaches_defend_damage_without_chasing_a_scout(bot):
+    pressure = recovery_army(bot)
+    bot.enemy_race = Race.Zerg
+    roach = piece(93, Unit.ROACH)
+    bot.units.append(roach)
+    enemy = ground_enemy(bot)
+    enemy.type_id = Unit.ROACH
+    pressure._advance()
+    roach.attack.assert_not_called()
+    bot.townhalls.first.health -= 16
+    pressure._advance()
+    roach.attack.assert_called_once_with(enemy.position)
+    assert roach.tag not in pressure.deployed

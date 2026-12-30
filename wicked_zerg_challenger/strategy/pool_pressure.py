@@ -19,6 +19,8 @@ class PoolPressure:
     RECOVERY_AT = 180
     WAVE_SIZE = 6
     MARINE_WAVE = 4
+    ZERG_ROACH_WAVE = 12
+    ZERG_RALLY_TIMEOUT = 224
     MAX_WAIT = 32
     DEFENSE_GRACE = 2
 
@@ -304,8 +306,8 @@ class PoolPressure:
         age = b.time - self.reserve_since
         if self.recovery.active:
             guards = sum(u.type_id == Unit.ROACH for u in waiting)
-            if self.recovery.ling_swarm:
-                return guards >= self.WAVE_SIZE or age >= 5 * self.MAX_WAIT
+            if b.enemy_race == Race.Zerg:
+                return guards >= self.ZERG_ROACH_WAVE or age >= self.ZERG_RALLY_TIMEOUT
             return (full and guards >= 3) or age >= 3 * self.MAX_WAIT
         if b.enemy_race == Race.Terran:
             return len(waiting) >= self.MARINE_WAVE or age >= self.MAX_WAIT
