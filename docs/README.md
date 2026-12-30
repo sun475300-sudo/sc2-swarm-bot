@@ -113,9 +113,9 @@ python wicked_zerg_challenger/run_mass_test.py --difficulty Medium --games 30 --
 
 ## 난이도별 100경기 검증
 
-[상세 계획서(PDF)](SC2_DIFFICULTY_PLAN.pdf) · [MediumHard 1차 중간 분석](reports/2026-12-29-mediumhard.md) · [프로토스전 증원 수정 전후 비교](reports/2026-12-30-reinforcements.md) · [CheatVision 바퀴 대응과 100경기 검증](reports/2026-12-30-cheatvision.md) · [확정 결과](reports/sc2-difficulty.md) · [오프라인 결과표(HTML)](../data/reports/sc2-difficulty.html)
+[상세 계획서(PDF)](SC2_DIFFICULTY_PLAN.pdf) · [MediumHard 1차 중간 분석](reports/2026-12-29-mediumhard.md) · [프로토스전 증원 수정 전후 비교](reports/2026-12-30-reinforcements.md) · [CheatVision 바퀴 대응과 100경기 검증](reports/2026-12-30-cheatvision.md) · [CheatMoney 100경기와 수정 전후 비교](reports/2026-12-30-cheatmoney.md) · [확정 결과](reports/sc2-difficulty.md) · [오프라인 결과표(HTML)](../data/reports/sc2-difficulty.html)
 
-[검증 실행기](../wicked_zerg_challenger/run_training_loop.py)는 Medium에서 시작합니다. `AbyssalReefLE`에서 `pool-pressure` 오프닝으로 각 종족과 33경기씩 치릅니다. 남은 한 경기의 상대는 난이도에 따라 테란, 저그, 프로토스 순으로 바뀝니다. CheatVision에서는 프로토스 34경기, 테란과 저그 각 33경기를 치릅니다. 100경기 전체에서 80승 이상이면 다음 단계로 넘어갑니다. 패배와 무승부는 각각 한 경기로 셉니다. 마지막 CheatInsane도 같은 기준으로 판정합니다.
+[검증 실행기](../wicked_zerg_challenger/run_training_loop.py)는 Medium에서 시작합니다. `AbyssalReefLE`에서 `pool-pressure` 오프닝으로 각 종족과 33경기씩 치릅니다. 남은 한 경기의 상대는 난이도에 따라 테란, 저그, 프로토스 순으로 바뀝니다. CheatVision에서는 프로토스, CheatMoney에서는 테란을 34번 상대합니다. 나머지 두 종족과는 각 33경기를 치릅니다. 100경기 전체에서 80승 이상이면 다음 단계로 넘어갑니다. 패배와 무승부는 각각 한 경기로 셉니다. 마지막 CheatInsane도 같은 기준으로 판정합니다.
 
 `requirements-dev.txt`를 설치한 가상 환경에서 `SC2PATH`와 맵을 확인하세요. 검증할 봇의 Git 작업 트리는 깨끗하게 유지합니다. 다음 명령은 순서대로 편성 확인, Medium까지 실행, 결과 재검증, 마지막 난이도까지 이어서 실행하는 예입니다.
 
