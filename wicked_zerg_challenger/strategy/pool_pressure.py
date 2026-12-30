@@ -11,10 +11,9 @@ class PoolPressure:
     STEP = 12
     END_TIME = 540
     WORKER_TARGET = 12
-    MIN_MINERS = 5
-    ZERG_MIN_MINERS = 7
+    # 호위 출발 시각(초), 본진에 남길 최소 일벌레 수
+    ESCORT_PLAN = {Race.Terran: (74, 5), Race.Zerg: (78, 7), Race.Protoss: (78, 7)}
     ESCORT_REBUILD_AT = 210
-    ESCORT_START = 74
     WAVE_SIZE = 6
     MAX_WAIT = 32
     DEFENSE_GRACE = 2
@@ -143,13 +142,16 @@ class PoolPressure:
 
     def _select_escort(self):
         b = self.bot
-        if b.enemy_race == Race.Zerg:
+        plan = self.ESCORT_PLAN.get(b.enemy_race)
+        if plan is None:
+            return
+        start, miners = plan
+        if b.time < start:
+            return
+        if b.enemy_race in {Race.Protoss, Race.Zerg}:
             if self.attacking or not b.structures(Unit.SPAWNINGPOOL).ready:
                 return
-            miners = self.ZERG_MIN_MINERS
-        elif b.enemy_race == Race.Terran:
-            miners = self.MIN_MINERS
-        else:
+        if b.enemy_race == Race.Protoss and self._base_threat() is not None:
             return
 
         self.escort_sent = True
@@ -160,7 +162,7 @@ class PoolPressure:
 
     def _assign_workers(self):
         b = self.bot
-        if not self.escort_sent and b.time >= self.ESCORT_START:
+        if not self.escort_sent:
             self._select_escort()
 
         for worker in b.workers.idle:
