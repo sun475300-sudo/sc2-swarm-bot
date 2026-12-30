@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+import psutil
 from filelock import FileLock
 
 from difficulty_progression import STAGES, WINDOW_SIZE
@@ -24,6 +25,8 @@ from local_training.trial_evidence import (
 DEFAULT_SOURCE = Path(__file__).resolve().parents[2]
 RUNNER = Path("wicked_zerg_challenger/run_mass_test.py")
 NUMBERS = range(1, WINDOW_SIZE + 1)
+STARTUP_CHECK_SECONDS = 120
+INIT_LINE = "Client status changed to Status.init_game (was Status.launched)"
 
 
 def _now():
@@ -139,11 +142,82 @@ def resolve_plan(stage, sha, retry, history, series=1):
     return plan
 
 
-def play(source, directory, plan, number):
-    game = plan.match(number)
-    target = next_run(directory / f"{number:03}")
-    target.mkdir(parents=True)
-    command = [
+def _startup_log(target):
+    log = target / "match.log"
+    if not log.is_file() or log.stat().st_size > 65536:
+        return None
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if INIT_LINE not in text or any(
+        mark in text
+        for mark in (
+            "Status.in_game",
+            "on_start:",
+            "[BUILD_COMPLETE]",
+            "Result for player",
+            "Result:",
+            "[GAME_RESULT]",
+        )
+    ):
+        return None
+    if any(p.suffix.lower() == ".sc2replay" for p in target.iterdir()):
+        return None
+    return text
+
+
+def _stop_stalled_engine(process, target, prior):
+    try:
+        children = psutil.Process(process.pid).children()
+        if len(children) != 1:
+            return False
+        engine = children[0]
+        if (
+            Path(engine.exe()).name.casefold() not in {"sc2_x64", "sc2_x64.exe"}
+            or engine.ppid() != process.pid
+            or process.poll() is not None
+            or (target / "result.json").exists()
+            or _startup_log(target) != prior
+        ):
+            return False
+        engine.terminate()
+        return True
+    except psutil.Error:
+        return False
+
+
+def _wait_for_match(process, target):
+    """실행 120초와 240초에 같은 초기화 메시지에서 멈춘 엔진만 종료한다."""
+    try:
+        process.wait(timeout=STARTUP_CHECK_SECONDS)
+        return False
+    except subprocess.TimeoutExpired:
+        prior = _startup_log(target)
+
+    stopped = False
+    if prior and prior.rstrip().endswith(INIT_LINE):
+        try:
+            process.wait(timeout=STARTUP_CHECK_SECONDS)
+            return False
+        except subprocess.TimeoutExpired:
+            stopped = _stop_stalled_engine(process, target, prior)
+    process.wait()
+    return stopped
+
+
+def _execute_game(command, target):
+    env = {**os.environ, "LOGURU_LEVEL": "INFO", "PYTHONDONTWRITEBYTECODE": "1"}
+    with (target / "match.log").open("w", encoding="utf-8") as log:
+        print(_now(), *command, file=log, flush=True)
+        with subprocess.Popen(
+            command, cwd=target, stdout=log, stderr=subprocess.STDOUT, env=env
+        ) as process:
+            stopped = _wait_for_match(process, target)
+            if process.returncode and not stopped:
+                raise subprocess.CalledProcessError(process.returncode, command)
+    return stopped
+
+
+def _game_command(source, game, target):
+    return [
         sys.executable,
         str(source / RUNNER),
         "--opponent",
@@ -165,21 +239,21 @@ def play(source, directory, plan, number):
         "--replay-dir",
         str(target),
     ]
-    env = {**os.environ, "LOGURU_LEVEL": "INFO", "PYTHONDONTWRITEBYTECODE": "1"}
-    with (target / "match.log").open("w", encoding="utf-8") as log:
-        print(_now(), *command, file=log, flush=True)
-        subprocess.run(
-            command,
-            cwd=target,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            env=env,
-            check=True,
-        )
-    row = read_match(plan, directory, number)
-    if row is None:
-        raise ValueError(f"No result at {target}")
-    return row
+
+
+def play(source, directory, plan, number):
+    game = plan.match(number)
+    for attempt in range(2):
+        target = next_run(directory / f"{number:03}")
+        target.mkdir(parents=True)
+        stopped = _execute_game(_game_command(source, game, target), target)
+        row = read_match(plan, directory, number)
+        if row is not None:
+            return row
+        if attempt or not stopped or not _startup_log(target):
+            break
+        print(_now(), "Retrying stalled SC2 startup", game["random_seed"], flush=True)
+    raise ValueError(f"No result at {target}")
 
 
 def _show(report):

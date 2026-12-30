@@ -543,3 +543,148 @@ def test_failed_launch_is_retryable_when_log_has_no_result(outcome):
     report.update(errors=1, completed_games=0, wins=0, status="failed")
     report["games"][0].update(result="error", won=False)
     assert read(outcome) is None
+
+
+INIT_LINE = "Client status changed to Status.init_game (was Status.launched)\n"
+IN_GAME = "Client status changed to Status.in_game (was None)\n"
+
+
+def startup_process(monkeypatch, folder):
+    process = Mock(pid=121)
+    process.poll.return_value = None
+    slow = runner.subprocess.TimeoutExpired(["runner"], 120)
+    process.wait.side_effect = [slow, slow, 1]
+    engine = Mock()
+    engine.exe.return_value = "/sc2/Versions/Base75689/SC2_x64"
+    engine.ppid.return_value = process.pid
+    parent = Mock()
+    parent.children.return_value = [engine]
+    monkeypatch.setattr("psutil.Process", lambda pid: parent)
+    (folder / "match.log").write_text(INIT_LINE, encoding="utf-8")
+    return process, engine, parent
+
+
+def test_only_unstarted_engine_is_stopped_after_repeated_idle_checks(
+    monkeypatch, tmp_path
+):
+    process, engine, _ = startup_process(monkeypatch, tmp_path)
+    assert runner._wait_for_match(process, tmp_path)
+    engine.terminate.assert_called_once_with()
+    process.terminate.assert_not_called()
+    assert sum(c.kwargs.get("timeout", 0) for c in process.wait.call_args_list) >= 240
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["unknown", "started", "other", "detached", "multiple", "result", "replay", "win"],
+)
+def test_long_match_or_uncertain_process_is_left_alone(monkeypatch, tmp_path, case):
+    process, engine, parent = startup_process(monkeypatch, tmp_path)
+    log = tmp_path / "match.log"
+    if case == "unknown":
+        log.write_text("Loading map\n")
+    elif case == "started":
+        log.write_text(INIT_LINE + IN_GAME)
+    elif case == "other":
+        engine.exe.return_value = "/usr/bin/python"
+    elif case == "detached":
+        engine.ppid.return_value = process.pid + 1
+    elif case == "multiple":
+        parent.children.return_value.append(Mock())
+    elif case == "result":
+        (tmp_path / "result.json").write_text("{}")
+    elif case == "replay":
+        (tmp_path / "game_0001.SC2Replay").touch()
+    elif case == "win":
+        log.write_text("INFO: Result: WIN\n" + INIT_LINE)
+    process.wait.side_effect = lambda **kw: (timeout() if kw.get("timeout") else 0)
+    assert not runner._wait_for_match(process, tmp_path)
+    engine.terminate.assert_not_called()
+
+
+def timeout():
+    raise runner.subprocess.TimeoutExpired(["runner"], 120)
+
+
+def test_joining_between_checks_disarms_the_startup_timeout(monkeypatch, tmp_path):
+    process, engine, _ = startup_process(monkeypatch, tmp_path)
+
+    def wait(**kwargs):
+        if kwargs.get("timeout"):
+            if process.wait.call_count == 2:
+                (tmp_path / "match.log").write_text(INIT_LINE + IN_GAME)
+            timeout()
+        return 0
+
+    process.wait.side_effect = wait
+    assert not runner._wait_for_match(process, tmp_path)
+    engine.terminate.assert_not_called()
+
+
+def test_timed_out_start_preserves_history_and_retries_the_same_game(
+    monkeypatch, outcome
+):
+    plan, _, report, _ = outcome
+    directory = plan.folder(Path(outcome[1]).parents[1])
+    calls = []
+
+    def execute(command, target):
+        calls.append((command, target))
+        if len(calls) == 1:
+            (target / "match.log").write_text(INIT_LINE)
+            return True
+        (target / "result.json").write_text(json.dumps(report))
+        (target / "game_0001.SC2Replay").write_bytes(b"test fixture")
+        return False
+
+    monkeypatch.setattr(runner, "_execute_game", execute)
+    row = runner.play(directory, directory, plan, 1)
+    assert row["result"] == "WIN" and row["attempts"] == 2
+    assert [p.name for cmd, p in calls] == ["run-01", "run-02"]
+    assert calls[0][0][:-3] == calls[1][0][:-3]
+    assert (calls[0][1] / "match.log").read_text() == INIT_LINE
+
+
+@pytest.mark.parametrize("started,expected", [(False, 2), (True, 1)])
+def test_startup_retry_is_bounded_and_never_replays_an_active_game(
+    monkeypatch, tmp_path, started, expected
+):
+    def execute(command, target):
+        (target / "match.log").write_text(INIT_LINE + (IN_GAME if started else ""))
+        return True
+
+    monkeypatch.setattr(runner, "_execute_game", execute)
+    with pytest.raises(ValueError, match="No result"):
+        runner.play(tmp_path, tmp_path, make_plan(), 1)
+    assert len(trial.runs(tmp_path / "001")) == expected
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_existing_loss_is_kept_even_if_shutdown_was_slow(monkeypatch, outcome, stopped):
+    plan, first, report, metadata = outcome
+    directory = plan.folder(first.parents[1])
+    report.update(wins=0, losses=1)
+    report["games"][0].update(result="LOSS", won=False)
+    metadata["Players"][0]["Result"] = "Loss"
+    metadata["Players"][1]["Result"] = "Win"
+
+    def execute(command, target):
+        (target / "match.log").write_text(INIT_LINE + IN_GAME)
+        (target / "result.json").write_text(json.dumps(report))
+        (target / "game_0001.SC2Replay").write_bytes(b"test fixture")
+        return stopped
+
+    monkeypatch.setattr(runner, "_execute_game", execute)
+    row = runner.play(directory, directory, plan, 1)
+    assert row["result"] == "LOSS" and row["attempts"] == 1
+
+
+def test_unrelated_engine_errors_are_not_auto_retried(monkeypatch, tmp_path):
+    def execute(command, target):
+        (target / "match.log").write_text(INIT_LINE + "Map failed to load\n")
+        return False
+
+    monkeypatch.setattr(runner, "_execute_game", execute)
+    with pytest.raises(ValueError, match="No result"):
+        runner.play(tmp_path, tmp_path, make_plan(), 1)
+    assert len(trial.runs(tmp_path / "001")) == 1
