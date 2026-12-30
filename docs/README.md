@@ -113,7 +113,7 @@ python wicked_zerg_challenger/run_mass_test.py --difficulty Medium --games 30 --
 
 ## 난이도별 100경기 검증
 
-[상세 계획서(PDF)](SC2_DIFFICULTY_PLAN.pdf) · [MediumHard 1차 중간 분석](reports/2026-12-29-mediumhard.md) · [확정 결과](reports/sc2-difficulty.md) · [오프라인 결과표(HTML)](../data/reports/sc2-difficulty.html)
+[상세 계획서(PDF)](SC2_DIFFICULTY_PLAN.pdf) · [MediumHard 1차 중간 분석](reports/2026-12-29-mediumhard.md) · [프로토스전 증원 수정 전후 비교](reports/2026-12-30-reinforcements.md) · [확정 결과](reports/sc2-difficulty.md) · [오프라인 결과표(HTML)](../data/reports/sc2-difficulty.html)
 
 [검증 실행기](../wicked_zerg_challenger/run_training_loop.py)는 Medium에서 시작합니다. 난이도마다 테란·저그·프로토스를 34·33·33회씩 순환 편성하고 `AbyssalReefLE`에서 `pool-pressure` 오프닝을 사용합니다. 100경기 전체에서 80승 이상이면 다음 단계로 넘어갑니다. 패배와 무승부는 각각 한 경기로 셉니다. 마지막 CheatInsane도 같은 기준으로 판정합니다.
 
