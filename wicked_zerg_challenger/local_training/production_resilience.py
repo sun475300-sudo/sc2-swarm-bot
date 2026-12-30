@@ -105,6 +105,7 @@ from local_training.production.counter_units import (
 
 
 class ProductionResilience:
+    MIN_DEFENSE_SUPPLY = 10
 
     async def _safe_train(self, unit, unit_type, retry_count: int = 1):
         """Safely train a unit (using production module)"""
@@ -704,7 +705,7 @@ class ProductionResilience:
         elif 240 <= game_time < 360:
             return zergling_count >= 8 or roach_count >= 4 or total_army_supply >= 8
         elif game_time >= 360:
-            return total_army_supply >= 10
+            return total_army_supply >= self.MIN_DEFENSE_SUPPLY
         return True
 
     def _get_zergling_cap(self, game_time: float, ignore_caps: bool) -> int:
@@ -724,6 +725,24 @@ class ProductionResilience:
             max_zerglings = 40 if has_spire else 60
 
         return max_zerglings
+
+    def _can_rebuild_zvz_roaches(self, free_supply: float) -> bool:
+        b = self.bot
+        board = getattr(b, "blackboard", None)
+        if (
+            not board
+            or not board.get("zvz_roach_recovery")
+            or free_supply < 2
+            or b.supply_army < self.MIN_DEFENSE_SUPPLY
+            or board.attacked_bases
+            or self._has_active_base_threat()
+        ):
+            return False
+
+        ranged = {UnitTypeId.ROACH, UnitTypeId.RAVAGER, UnitTypeId.HYDRALISK}
+        return any(
+            enemy.is_visible and enemy.type_id in ranged for enemy in b.enemy_units
+        )
 
     async def _produce_army_unit(self, larva, ignore_caps=False) -> bool:
         """
@@ -775,7 +794,10 @@ class ProductionResilience:
                 return await self._safe_train(larva, UnitTypeId.ROACH)
             return False
 
-        if needs_defense:
+        # 기지가 안전하고 다른 병력이 충분하면 바퀴로 방어선을 복구한다.
+        if needs_defense and not (
+            has_roach_warren and self._can_rebuild_zvz_roaches(free_supply)
+        ):
             if b.can_afford(UnitTypeId.ZERGLING) and free_supply >= 1:
                 return await self._safe_train(larva, UnitTypeId.ZERGLING)
             return False

@@ -1695,6 +1695,13 @@ class StrategyManager:
             normalized[key] = normalized.get(key, 0.0) + value
         return normalized
 
+    def _zvz_needs_roach_mix(self) -> bool:
+        structures = getattr(self.bot, "structures", None)
+        ready = {s.type_id.name for s in getattr(structures, "ready", ())}
+        return "ROACHWARREN" in ready and ready.isdisjoint(
+            {"HYDRALISKDEN", "SPIRE", "GREATERSPIRE", "HIVE"}
+        )
+
     def _apply_zvz_composition_timeline(self) -> None:
         """Apply STRATEGY_PLAN Phase 3 ZvZ composition targets."""
         if self.detected_enemy_race != EnemyRace.ZERG:
@@ -1702,6 +1709,15 @@ class StrategyManager:
 
         phase_key = self._get_zvt_timeline_phase()
         comp_key = self._classify_zerg_composition(phase_key)
+        # 후반 유닛을 하나도 생산할 수 없으면 완성된 바퀴 소굴을 계속 활용한다.
+        use_roaches = (
+            phase_key == "late"
+            and comp_key == "default"
+            and self._zvz_needs_roach_mix()
+        )
+        if use_roaches:
+            phase_key = "mid"
+            comp_key = self._classify_zerg_composition(phase_key)
         phase_table = ZVZ_COMPOSITION_TIMELINE.get(phase_key, {})
         ratios = phase_table.get(comp_key) or phase_table.get("default")
         if not ratios:
@@ -1719,6 +1735,9 @@ class StrategyManager:
         if self.blackboard:
             self.blackboard.set("zvz_enemy_composition", comp_key)
             self.blackboard.set("zvz_composition_phase", phase_key)
+            self.blackboard.set(
+                "zvz_roach_recovery", use_roaches and comp_key != "vs_muta"
+            )
             self.blackboard.set("unit_ratios", normalized)
 
         if comp_key == "vs_muta":

@@ -16,6 +16,8 @@ from local_training.production_resilience import ProductionResilience
 from production_controller import ProductionController
 from sc2.ids.ability_id import AbilityId
 from sc2.ids.unit_typeid import UnitTypeId
+from sc2.units import Units
+from strategy_manager import EnemyRace, GamePhase, StrategyManager
 
 SUPPLY_COST = {
     UnitTypeId.ROACH: 2,
@@ -260,6 +262,89 @@ class TestProductionIntegration(unittest.TestCase):
             bot.minerals >= costs[kind][0] and bot.vespene >= costs[kind][1]
         )
         return ProductionResilience(bot), Mock(tag=2)
+
+    def _late_zvz_fallback(self, lings=17, roaches=9, distance=130):
+        fallback, larva = self._ranged_deficit(tech=UnitTypeId.ROACHWARREN)
+        bot = self.bot
+        bot.time, bot.minerals, bot.vespene = 703.4, 50, 221
+        bot.supply_army, bot.supply_left = 49, 25
+        counts = {UnitTypeId.ZERGLING: lings, UnitTypeId.ROACH: roaches}
+        bot.units = lambda kind: SimpleNamespace(amount=counts.get(kind, 0))
+        bot.structures = Units(
+            [
+                SimpleNamespace(type_id=UnitTypeId.ROACHWARREN, is_ready=True),
+                SimpleNamespace(type_id=UnitTypeId.HYDRALISKDEN, is_ready=False),
+            ],
+            bot,
+        )
+        bot.enemy_units = Units(
+            [
+                SimpleNamespace(type_id=UnitTypeId.ROACH, is_visible=True)
+                for _ in range(10)
+            ],
+            bot,
+        )
+        bot._distance_units_to_pos = lambda units, base: [distance] * len(units)
+        strategy = StrategyManager(bot, self.board)
+        strategy.detected_enemy_race = EnemyRace.ZERG
+        strategy.game_phase = GamePhase.LATE
+        strategy._cached_enemy_composition = {"ROACH": 10}
+        strategy._apply_zvz_composition_timeline()
+        return fallback, larva
+
+    def test_late_zvz_saves_one_roach_payment_while_hydra_den_is_building(self):
+        fallback, larva = self._late_zvz_fallback()
+        self.assertFalse(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_not_called()
+        self.bot.minerals = 75
+        self.assertTrue(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_called_once_with(UnitTypeId.ROACH)
+
+    def _depleted_zvz(self, distance=128):
+        fallback, larva = self._late_zvz_fallback(10, 1, distance)
+        self.bot.time, self.bot.minerals, self.bot.vespene = 722.1, 59, 164
+        self.bot.supply_army = 29
+        self.bot.townhalls = [self.hatch]
+        return fallback, larva
+
+    def test_late_zvz_distant_roaches_allow_rebuilding_the_ranged_line(self):
+        fallback, larva = self._depleted_zvz()
+        self.assertFalse(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_not_called()
+        self.bot.minerals = 75
+        self.assertTrue(asyncio.run(fallback._produce_army_unit(larva)))
+        larva.train.assert_called_once_with(UnitTypeId.ROACH)
+
+    def test_late_zvz_threat_at_the_hatchery_keeps_immediate_lings(self):
+        fallback, larva = self._depleted_zvz(distance=6)
+        self.assertTrue(fallback._has_active_base_threat())
+        self._expect_lings(fallback, larva)
+
+    def test_late_zvz_reported_base_attack_overrides_distant_roaches(self):
+        fallback, larva = self._depleted_zvz()
+        self.board.attacked_bases.add(self.hatch.tag)
+        self._expect_lings(fallback, larva)
+
+    def test_late_zvz_hidden_roaches_do_not_delay_the_first_defenders(self):
+        fallback, larva = self._depleted_zvz()
+        for enemy in self.bot.enemy_units:
+            enemy.is_visible = False
+        self._expect_lings(fallback, larva)
+
+    def test_late_zvz_last_free_supply_after_other_orders_still_allows_lings(self):
+        fallback, larva = self._depleted_zvz()
+        self.controller._reserved_supply = self.bot.supply_left - 1
+        self._expect_lings(fallback, larva)
+
+    def test_late_zvz_low_total_army_uses_immediate_defense(self):
+        fallback, larva = self._depleted_zvz()
+        self.bot.supply_army = 7
+        self._expect_lings(fallback, larva)
+
+    def test_late_zvz_no_mineral_income_keeps_available_defenders(self):
+        fallback, larva = self._depleted_zvz()
+        self.bot.state.score.collection_rate_minerals = 0
+        self._expect_lings(fallback, larva)
 
     def test_balancer_saves_for_missing_hydra_instead_of_another_ling_pair(self):
         fallback, larva = self._ranged_deficit()

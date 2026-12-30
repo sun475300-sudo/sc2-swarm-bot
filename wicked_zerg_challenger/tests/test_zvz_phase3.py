@@ -144,6 +144,67 @@ class TestZvZBuildOrders(unittest.TestCase):
 
 
 class TestZvZCompositionTimeline(unittest.TestCase):
+    def _late_zvz(self, *ready):
+        bot = FakeBot()
+        bot.time = 600.0
+        bot.structures = SimpleNamespace(
+            ready=[FakeStructure(name, Point(10, 10)) for name in ready]
+        )
+        manager = StrategyManager(bot, bot.blackboard)
+        manager.detected_enemy_race = EnemyRace.ZERG
+        manager.game_phase = GamePhase.LATE
+        manager._cached_enemy_composition = {}
+        return manager
+
+    def test_late_zvz_warren_keeps_roach_target_until_next_tech_finishes(self):
+        manager = self._late_zvz("ROACHWARREN")
+        manager._apply_zvz_composition_timeline()
+        ratios = manager.get_unit_ratios()
+        self.assertAlmostEqual(ratios["roach"], 0.35)
+        self.assertTrue(manager.blackboard.get("zvz_roach_recovery"))
+        self.assertEqual(manager.blackboard.get("unit_ratios"), ratios)
+        self.assertAlmostEqual(sum(ratios.values()), 1.0)
+        self.assertEqual(manager.game_phase, GamePhase.LATE)
+
+        for tech in ("HYDRALISKDEN", "SPIRE", "GREATERSPIRE", "HIVE"):
+            manager.bot.structures.ready.append(FakeStructure(tech, Point(11, 10)))
+            manager._apply_zvz_composition_timeline()
+            self.assertIn("broodlord", manager.get_unit_ratios(), tech)
+            self.assertNotIn("roach", manager.blackboard.get("unit_ratios"), tech)
+            self.assertFalse(manager.blackboard.get("zvz_roach_recovery"), tech)
+            manager.bot.structures.ready.pop()
+            manager._apply_zvz_composition_timeline()
+            self.assertEqual(manager.get_unit_ratios(), ratios, tech)
+
+    def test_late_zvz_visible_roach_push_uses_existing_counter_mix(self):
+        manager = self._late_zvz("ROACHWARREN")
+        manager._cached_enemy_composition = {"ROACH": 10, "RAVAGER": 2}
+        manager._apply_zvz_composition_timeline()
+        self.assertEqual(
+            manager.blackboard.get("zvz_enemy_composition"), "vs_roach_all_in"
+        )
+        self.assertAlmostEqual(manager.get_unit_ratios()["roach"], 0.40)
+
+    def test_late_zvz_muta_response_requests_spores_while_tech_is_missing(self):
+        manager = self._late_zvz("ROACHWARREN")
+        manager._cached_enemy_composition = {"MUTALISK": 3}
+        manager._apply_zvz_composition_timeline()
+        self.assertTrue(manager.blackboard.get("urgent_spore_all_bases"))
+        self.assertFalse(manager.blackboard.get("zvz_roach_recovery"))
+        self.assertAlmostEqual(manager.get_unit_ratios()["hydralisk"], 0.50)
+
+    def test_late_zvz_broodlords_keep_air_counter_even_with_only_warren(self):
+        manager = self._late_zvz("ROACHWARREN")
+        manager._cached_enemy_composition = {"BROODLORD": 1}
+        manager._apply_zvz_composition_timeline()
+        self.assertAlmostEqual(manager.get_unit_ratios()["corruptor"], 0.40)
+        self.assertNotIn("roach", manager.get_unit_ratios())
+
+    def test_late_zvz_does_not_target_roaches_without_a_ready_warren(self):
+        manager = self._late_zvz("SPAWNINGPOOL")
+        manager._apply_zvz_composition_timeline()
+        self.assertNotIn("roach", manager.get_unit_ratios())
+
     def test_midgame_muta_sets_hydra_spore_response(self):
         bot = FakeBot()
         bot.time = 360.0
