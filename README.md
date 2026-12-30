@@ -6,7 +6,28 @@
 대군주와 저글링으로 상대를 살피고 자원 채취와 병력 생산을 조절합니다.
 적이 초반에 몰려오면 기지 방어에 나섭니다.
 
-[빠른 시작](#시작하기) · [테란전 실행](#실제-경기-검증) · [검증 기록](#현재-상태) · [작동 원리](#어떻게-동작하나요) · [대회용 ZIP](#대회용-파일-만들기) · [문서 안내](docs/README.md) · [로드맵](ROADMAP.md)
+[검증 기록](#현재-상태) · [빠른 시작](#시작하기) · [실제 경기 실행](#실제-경기-검증) · [작동 원리](#어떻게-동작하나요) · [대회용 ZIP](#대회용-파일-만들기) · [문서 안내](docs/README.md) · [로드맵](ROADMAP.md)
+
+## 현재 상태
+
+**내장 AI 8단계 중 7단계를 통과했습니다.** 최근 CheatMoney 승급 평가에서 89승 11패를 기록했습니다. 마지막 단계인 CheatInsane은 아직 평가하지 않았습니다.
+
+| 승급 평가 | 승·패·무 | 승률 | 테란 | 저그 | 프로토스 | 평가 버전 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [CheatMoney](docs/reports/2026-12-30-cheatmoney.md) | [89·11·0](data/reports/difficulty/s1/07-CheatMoney-00.json) | **89%** | 28/34 | 29/33 | 32/33 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
+| [CheatVision](docs/reports/2026-12-30-cheatvision.md) | [83·17·0](data/reports/difficulty/s1/06-CheatVision-01.json) | **83%** | 26/33 | 25/33 | 32/34 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
+
+종족별 수치는 승수/경기 수입니다. 각 단계에서 봇 버전을 고정하고 `AbyssalReefLE` 맵에서 `pool-pressure` 오프닝으로 100경기를 치렀습니다. 무승부를 포함해 100경기에서 80승 이상이면 통과합니다.
+
+[전체 단계와 재시험 기록](docs/reports/sc2-difficulty.md) · [경기별 결과표 HTML](data/reports/sc2-difficulty.html) · [시험 계획서 PDF](docs/SC2_DIFFICULTY_PLAN.pdf)
+
+### 최근 변경
+
+- **저그전**　상대 수비 병력을 잡으며 전진할 때는 공격을 이어갑니다. 적 바퀴를 두 기 이상 본 뒤에는 한 기를 잡더라도 바퀴 생산이 늦어지지 않도록 32초 동안 그 관측을 기억합니다.
+- **가스와 증원**　초반 공격이 막히면 추출장과 바퀴 소굴을 준비합니다. 테란전에서 해병을 확인하면 새로 생산한 저글링을 모아 보냅니다.
+- **방어와 검증**　마지막 기지가 사라지면 후퇴 명령을 보류합니다. 방어 모드의 반복 해제와 여왕의 애벌레 생성 명령 중복도 막았습니다. 산란못 압박 중에 관측하지 못한 1분 확장 기록은 실패로 표시하지 않습니다.
+
+[작업 브랜치 9개의 변경](docs/BRANCH_POLICY.md)을 모두 `main`에 반영했습니다. 병합 후 [`2a049b7`의 자동 검사 1,784개와 패키지 검증](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/runs/52733536647)이 통과했습니다. [초기 테란전과 자동 검사 기록](#자동-검사와-초기-테란전-기록)에서 검사 대상 버전을 확인할 수 있습니다.
 
 ## 시작하기
 
@@ -45,21 +66,31 @@ pnpm test
 
 ## 실제 경기 검증
 
+[엔진과 맵을 준비](docs/README.md#엔진과-맵-준비)한 뒤 저장소 최상위 폴더에서 실행하세요. 아래 명령에 `--dry-run`을 붙이면 경기를 시작하지 않고 편성을 확인할 수 있습니다.
+
+### CheatMoney 저그전 한 경기
+
+[70013 경기 분석](docs/reports/2026-12-30-cheatmoney.md)과 같은 맵, 상대, 오프닝과 시드로 **현재 코드**를 실행합니다. 같은 시드에서도 후반 전투와 승패는 달라질 수 있습니다.
+
+```bash
+python wicked_zerg_challenger/run_mass_test.py --opponent Zerg --difficulty CheatMoney --opening pool-pressure --maps AbyssalReefLE --games 1 --seed 70013 --max-game-time 1800 --output test_results/cheatmoney-70013/result.json --replay-dir test_results/cheatmoney-70013
+```
+
+결과와 리플레이는 `test_results/cheatmoney-70013/`에 저장됩니다. 기존 기록을 남기려면 실행마다 출력 폴더를 바꾸세요. 단일 대전은 승급 평가에 포함되지 않습니다.
+
 ### 난이도별 100경기
 
-[8단계 시험 계획](docs/SC2_DIFFICULTY_PLAN.md)에 따라 **Medium부터 CheatInsane까지** 한 단계씩 진행합니다. 각 난이도에서 완료한 100경기 중 80승 이상이면 통과합니다. 무승부는 승률 분모에 포함합니다.
+아래 명령은 Medium까지 실행합니다. 결과는 기본적으로 `test_results/trials/`에 저장합니다.
 
 ```bash
 python wicked_zerg_challenger/run_training_loop.py --workers 4 --through Medium
 ```
 
-기본 설정은 `AbyssalReefLE`에서 `pool-pressure` 오프닝으로 테란·저그·프로토스를 상대합니다. `--through Medium`을 빼면 검증된 기록을 이어서 다음 단계까지 진행합니다. [시작과 재개](docs/README.md#난이도별-100경기-검증)에서 버전 고정과 오류 복구 방법을 확인하세요.
+`--through`에 목표 난이도를 지정하면 Medium부터 그 단계까지 차례로 진행합니다. `--through Medium`을 빼면 기존 기록부터 확인하고 최대 CheatInsane까지 이어갑니다. 진행 중인 100경기는 같은 버전으로 마쳐야 합니다. [실행과 재개](docs/README.md#난이도별-100경기-검증) · [8단계 시험 계획](docs/SC2_DIFFICULTY_PLAN.md)
 
 ### 테란전 한 경기
 
-[엔진과 맵 준비](docs/README.md#엔진과-맵-준비) 후 저장소 최상위 폴더에서 실행하세요.
-보통(Medium) 난이도의 테란 AI와 한 경기를 치릅니다.
-대전 조건만 미리 보려면 명령 끝에 `--dry-run`을 붙이세요.
+보통(Medium) 난이도의 테란 AI를 상대로 기본 오프닝을 실행합니다.
 
 ```bash
 python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --maps AbyssalReefLE --games 1 --seed 0 --output test_results/terran.json --replay-dir test_results/replays
@@ -71,15 +102,12 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 
 [결과 JSON 읽기](docs/README.md#결과-json-읽기) · [여러 경기 실행과 승률 판정](docs/README.md#여러-경기-실행과-승률-판정)
 
-## 현재 상태
-
-**[단계별 실제 성적](docs/reports/sc2-difficulty.md)**에서 난이도별 결과, 종족별 승수, 실패한 시도와 사용한 봇 버전을 확인하세요.
-
-[7쪽 시험 계획서(PDF)](docs/SC2_DIFFICULTY_PLAN.pdf) · [MediumHard 1차 중간 분석](docs/reports/2026-12-29-mediumhard.md) · [CheatVision 바퀴 대응과 100경기 검증](docs/reports/2026-12-30-cheatvision.md) · [CheatMoney 100경기와 수정 전후 비교](docs/reports/2026-12-30-cheatmoney.md) · [경기별 결과표(HTML)](data/reports/sc2-difficulty.html)
-
-경기별 결과표는 파일을 내려받아 브라우저에서 열면 인터넷 연결 없이 난이도, 종족, 승패, 시드별로 확인할 수 있습니다.
-
 ### 자동 검사와 초기 테란전 기록
+
+<details>
+<summary>GitHub Actions 검사 내역과 초기 테란전 2경기 보기</summary>
+
+아래 테란전은 예전 버전으로 치른 두 경기입니다. 난이도별 100경기 평가에는 포함되지 않습니다.
 
 <!-- VERIFIED-STATUS:START -->
 
@@ -95,7 +123,11 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 [자동 테스트](data/reports/readiness.json)와 [초기 테란전 두 경기](data/reports/medium-terran.json)는 각각 표에 표시한 버전의 기록입니다.
 [첫 테란전](docs/reports/2026-12-29-terran.md)에서 늦어졌던 첫 확장은 [정찰 오판을 수정](docs/reports/2026-12-29-scout.md)한 뒤 40.09초 빨라졌습니다.
 [일꾼 대피 방법을 바꾼 뒤](docs/reports/2026-12-29-workers.md)에는 두 시드 모두 10분 시점에 일하는 일꾼이 늘었지만, 전적은 1승 1패에서 2패로 바뀌었습니다.
-[전차 대응과 진형·정찰 수정 후](docs/reports/2026-12-29-tanks.md)에는 두 경기 모두 궤멸충을 생산했지만 패했습니다. 시드 0에서 공성 전차에 일꾼 29기를 약 31초 만에 잃었습니다. 이 두 경기는 단계별 100경기 표본에서 제외합니다.
+[전차 대응과 진형·정찰 수정 후](docs/reports/2026-12-29-tanks.md)에는 두 경기 모두 궤멸충을 생산했지만 패했습니다. 시드 0에서 공성 전차에 일꾼 29기를 약 31초 만에 잃었습니다.
+
+</details>
+
+[MediumHard 초기 분석](docs/reports/2026-12-29-mediumhard.md)과 [경기별 결과표](data/reports/sc2-difficulty.html)도 확인할 수 있습니다. HTML 파일을 내려받아 브라우저에서 열면 난이도, 종족, 승패, 시드별로 경기를 찾을 수 있습니다.
 
 내장 AI 검증과 [AI Arena](https://aiarena.net) 출전 준비는 [로드맵](ROADMAP.md#남은-일)에서 따로 관리합니다.
 
@@ -103,7 +135,12 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 
 ![게임 상태를 읽고 정찰한 뒤 생산과 전투를 결정해 유닛에 명령하는 과정](docs/images/how-it-works-ko.svg)
 
-여러 유닛을 함께 움직이는 군집 제어를 연구합니다.
+### 내장 AI 평가용 오프닝
+
+[산란못 압박](wicked_zerg_challenger/strategy/pool_pressure.py)은 일벌레 12기로 시작해 산란못을 먼저 짓습니다. 저글링의 교전 손실과 처치 기록을 보고 [가스 채취와 바퀴 생산으로 전환](wicked_zerg_challenger/strategy/pressure_recovery.py)합니다. 저그전에서는 전환 후 바퀴 12기가 모이거나 집결을 시작한 지 224초가 지나면 증원을 보냅니다. 대기 중 기지가 공격받으면 먼저 방어합니다. 게임 시간 540초부터는 일반 운영을 따릅니다.
+
+### 일반 경기와 대회용 오프닝
+
 일반 경기와 대회에서는 [Atlas의 공개 승리 경기 48건](docs/ATLAS.md)을 참고한 초반 전략을 사용합니다.
 
 - 앞마당에 부화장을 짓고 추출장과 산란못을 차례로 준비합니다.

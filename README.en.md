@@ -5,7 +5,28 @@
 `WickedZergBotPro` is a Python bot that **scouts, manages bases and directs Zerg armies** in StarCraft II.
 It uses Overlords and Zerglings to spot threats, adjusts resource gathering and production, and defends its bases against early rushes.
 
-[Quick start](#getting-started) · [Run a match](#measuring-the-win-rate) · [Results](#current-status) · [Strategy](#how-does-it-work) · [Build the ZIP](#building-the-competition-file) · [Documentation in Korean](docs/README.md)
+[Results](#current-status) · [Quick start](#getting-started) · [Run a match](#measuring-the-win-rate) · [Strategy](#how-does-it-work) · [Build the ZIP](#building-the-competition-file) · [Documentation in Korean](docs/README.md)
+
+## Current status
+
+**The bot has passed seven of eight stages against the built-in AI.** It won 89 of 100 games in the CheatMoney evaluation. CheatInsane, the last stage, has yet to be evaluated.
+
+| Stage | W–L–D | Win rate | Terran | Zerg | Protoss | Tested revision |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [CheatMoney](docs/reports/2026-12-30-cheatmoney.md) | [89–11–0](data/reports/difficulty/s1/07-CheatMoney-00.json) | **89%** | 28/34 | 29/33 | 32/33 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
+| [CheatVision](docs/reports/2026-12-30-cheatvision.md) | [83–17–0](data/reports/difficulty/s1/06-CheatVision-01.json) | **83%** | 26/33 | 25/33 | 32/34 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
+
+Each race column shows wins out of games played. Each evaluation used one fixed revision, the `pool-pressure` opening and the map `AbyssalReefLE`. A stage requires at least 80 wins in 100 completed games. Draws count toward the 100.
+
+[All stages and previous attempts](docs/reports/sc2-difficulty.md) · [Offline match results](data/reports/sc2-difficulty.html) · [Evaluation plan](docs/SC2_DIFFICULTY_PLAN.md)
+
+### Recent changes
+
+- **Against Zerg**, the bot can keep pressing after killing defenders. It also remembers a pair of enemy Roaches for 32 seconds so killing one does not delay the switch to its own Roaches.
+- **After a stalled attack**, the bot prepares an Extractor and a Roach Warren. Against Terran, it groups Zergling reinforcements when it spots Marines.
+- **Defense and production** now guard against repeated exits from defensive mode and duplicate Queen inject orders. Troops skip retreat orders when no base remains. The bot skips the one-minute expansion check during `pool-pressure` because the monitor cannot observe the opening minute.
+
+[All nine topic branches are included in `main`](docs/BRANCH_POLICY.md). [Revision `2a049b7` passed 1,784 automated tests and the package checks](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/runs/52733536647). See [automated checks and earlier matches](#automated-checks-and-earlier-matches) for the individual revisions.
 
 ## Getting started
 
@@ -43,8 +64,31 @@ pnpm test
 
 ## Measuring the win rate
 
-Install StarCraft II and Abyssal Reef LE from [Blizzard's downloads](https://github.com/Blizzard/s2client-proto#downloads).
-Run one match against the built-in Medium Terran AI. Append `--dry-run` to preview the matchup and map without launching the game or saving results.
+Install StarCraft II and Abyssal Reef LE from [Blizzard's downloads](https://github.com/Blizzard/s2client-proto#downloads). Run the following commands from the repository root. Append `--dry-run` to preview a matchup without starting StarCraft II.
+
+### One game against CheatMoney Zerg
+
+Run the current code with the map, opening, opponent and seed used in [match 70013](docs/reports/2026-12-30-cheatmoney.md). Late-game battles and outcomes can vary even with the same seed.
+
+```bash
+python wicked_zerg_challenger/run_mass_test.py --opponent Zerg --difficulty CheatMoney --opening pool-pressure --maps AbyssalReefLE --games 1 --seed 70013 --max-game-time 1800 --output test_results/cheatmoney-70013/result.json --replay-dir test_results/cheatmoney-70013
+```
+
+The report and replay go in `test_results/cheatmoney-70013/`. Use a new output directory for each run to preserve previous files. A standalone game does not count toward stage promotion.
+
+### Evaluate 100 games per difficulty
+
+This command runs through Medium and writes results to `test_results/trials/` by default.
+
+```bash
+python wicked_zerg_challenger/run_training_loop.py --workers 4 --through Medium
+```
+
+Select the last stage with `--through`. Omit `--through Medium` to resume the series and advance as far as CheatInsane. Finish an incomplete stage with the same revision. Use `--audit-only` with the desired final stage to verify saved results without starting a game.
+
+### One game against Medium Terran
+
+Run the standard opening against the built-in Medium Terran AI.
 
 ```bash
 python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Medium --maps AbyssalReefLE --games 1 --seed 0 --output test_results/terran.json --replay-dir test_results/replays
@@ -72,21 +116,18 @@ For a standalone diagnostic, change `--games` and set `--min-win-rate 80` to che
 
 </details>
 
-## Current status
+### Automated checks and earlier matches
 
-See the [stage results](docs/reports/sc2-difficulty.md) and [evaluation plan](docs/SC2_DIFFICULTY_PLAN.md). Each stage requires 80 wins in 100 completed matches against the built-in AI. The evaluation starts at Medium, advances one level at a time, and ends after a passing CheatInsane sample. Draws count toward the 100 games. The race schedule rotates the extra match among Terran, Zerg and Protoss.
-
-```bash
-python wicked_zerg_challenger/run_training_loop.py --workers 4 --through Medium
-```
-
-Run again without `--through Medium` to resume. The evaluation uses the `pool-pressure` opening on AbyssalReefLE. Use `--audit-only` to verify saved results without starting a game. The table below lists automated checks and earlier two-game comparisons.
+<details>
+<summary>Show test evidence and the two early Terran games</summary>
 
 | Evidence | What it shows |
 | --- | --- |
-| [Automated checks](README.md#현재-상태) · [JSON](data/reports/readiness.json) | GitHub Actions checks the code and builds the competition package. Each result identifies the revision tested. |
+| [Automated checks](README.md#자동-검사와-초기-테란전-기록) · [JSON](data/reports/readiness.json) | GitHub Actions checks the code and builds the competition package. Each result identifies the revision tested. |
 | [First match](docs/reports/2026-12-29-terran.md) · [Scouting](docs/reports/2026-12-29-scout.md) · [Worker defense](docs/reports/2026-12-29-workers.md) | The worker evacuation revision had more active workers at 10 minutes in both seeds. It lost both games. The previous revision won one of two. |
 | [Siege tanks and scouting](docs/reports/2026-12-29-tanks.md) · [Early two-game sample](data/reports/medium-terran.json) | Revision `bd53ff3` produced Ravagers in both games against Medium Terran on Abyssal Reef LE. It lost both games. In seed 0, sieged tanks killed 29 Drones in about 31 seconds. |
+
+</details>
 
 The [roadmap](ROADMAP.md) tracks built-in AI testing and preparation for [AI Arena](https://aiarena.net) separately. Earlier diagnostic matches do not count toward stage promotion.
 
@@ -94,7 +135,13 @@ The [roadmap](ROADMAP.md) tracks built-in AI testing and preparation for [AI Are
 
 ![From observation and scouting to strategy and unit commands](docs/images/how-it-works-en.svg)
 
-This project explores swarm control by coordinating many units at once. The default opening in regular and competitive matches draws on [48 public Atlas wins](docs/ATLAS.md).
+### Built-in AI evaluation
+
+The [12-Pool opening](wicked_zerg_challenger/strategy/pool_pressure.py) starts with 12 Drones and prioritizes the Spawning Pool. The bot tracks Zergling losses and damage to the enemy economy to decide when to [start gas mining and train Roaches](wicked_zerg_challenger/strategy/pressure_recovery.py). After this switch against Zerg, reinforcements leave when 12 Roaches are ready or after 224 seconds of waiting. They defend a base under attack first. Standard macro takes over at 540 game seconds.
+
+### Regular and competitive play
+
+The default opening in regular and competitive matches draws on [48 public Atlas wins](docs/ATLAS.md).
 
 - The bot starts a second Hatchery, then builds an Extractor and a Spawning Pool.
 - It trains more Zerglings against Zerg and prepares a Roach Warren against Terran.
