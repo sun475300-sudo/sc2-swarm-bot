@@ -134,10 +134,11 @@ class TechCoordinator:
             if not self.bot.workers.exists:
                 continue
 
-            # Check dependencies (e.g. Lair for Spire) - rudimentary check
-            # SC2 `can_afford` checks resources but not tech requirements fully?
-            # Actually bot.build checks tech tree usually? No, we need to check manually sometimes.
-            # For now, rely on requester to only request valid tech.
+            if (
+                stype in (UnitTypeId.SPINECRAWLER, UnitTypeId.SPORECRAWLER)
+                and not self.bot.structures(UnitTypeId.SPAWNINGPOOL).ready.exists
+            ):
+                continue
 
             # Execute Build
             try:
@@ -161,7 +162,9 @@ class TechCoordinator:
                         )
 
                 if not built:
-                    await self.bot.build(stype, near=location)
+                    built = await self.bot.build(stype, near=location)
+                if built is False:
+                    continue
 
                 logger.info(f"Executing {stype.name} for {requester} (P{priority})")
 
