@@ -1,5 +1,6 @@
 """초반 압박이 막히면 광물 채취를 복구하고 바퀴 생산을 준비한다."""
 
+from sc2.data import Race
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 
 from local_training.production.expansion_manager import can_start_extractor
@@ -19,6 +20,9 @@ class PressureRecovery:
         self.exposed = set()
         self.progress = 0
         self.progress_at = 0
+        self.army_score = 0
+        self.last_army_kill_at = 0
+        self.roach_pair_until = 0
         self.losses = 0
 
     def observe(self, earliest, wave, wait):
@@ -35,6 +39,9 @@ class PressureRecovery:
         else:
             self.losses += len(fallen)
 
+        if b.enemy_race == Race.Zerg:
+            self._observe_defenders(score.killed_minerals_army, wait)
+
         if not self.ling_swarm:
             self.ling_swarm = b.enemy_units(Unit.ZERGLING).visible.amount >= wave
 
@@ -49,11 +56,28 @@ class PressureRecovery:
                 and score.killed_minerals_economy <= score.killed_value_structures
             )
             wiped = not lings and self.losses >= wave
-            stalled = self.losses >= 2 * wave and b.time - self.progress_at >= wait
+            stalled = self._stalled(2 * wave, wait)
             if repelled or (b.time >= earliest and (wiped or stalled)):
                 self.active = True
                 return
         self.exposed = self._under_fire(lings)
+
+    def _observe_defenders(self, army_score, wait):
+        b = self.bot
+        if army_score > self.army_score:
+            self.army_score = army_score
+            self.last_army_kill_at = b.time
+        if b.enemy_units(Unit.ROACH).visible.amount >= 2:
+            self.roach_pair_until = b.time + wait
+
+    def _stalled(self, threshold, wait):
+        b = self.bot
+        if self.losses < threshold or b.time - self.progress_at < wait:
+            return False
+        if b.enemy_race != Race.Zerg or not self.progress:
+            return True
+        # 바퀴 두 기 중 한 기를 잡거나 시야를 잃어도 전환을 미루지 않는다.
+        return b.time < self.roach_pair_until or b.time - self.last_army_kill_at >= wait
 
     def _under_fire(self, lings):
         defenders = [

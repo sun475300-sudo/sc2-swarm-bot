@@ -43,7 +43,11 @@ def bot():
     b = SimpleNamespace(
         enemy_race=Race.Terran,
         state=SimpleNamespace(
-            score=SimpleNamespace(killed_minerals_economy=0, killed_value_structures=0)
+            score=SimpleNamespace(
+                killed_minerals_economy=0,
+                killed_minerals_army=0,
+                killed_value_structures=0,
+            )
         ),
         enemy_start_locations=[Point2((100, 5))],
         game_info=SimpleNamespace(map_center=Point2((50, 5))),
@@ -1249,3 +1253,93 @@ def test_waiting_roaches_defend_damage_without_chasing_a_scout(bot):
     pressure._advance()
     roach.attack.assert_called_once_with(enemy.position)
     assert roach.tag not in pressure.deployed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "lost, left, roaches, army_gain, recover",
+    [
+        (12, 17, 0, 225, False),
+        (14, 3, 0, 75, False),
+        (16, 6, 1, 25, False),
+        (12, 17, 1, 0, True),
+        (12, 17, 2, 225, True),
+        (12, 0, 0, 225, True),
+    ],
+)
+async def test_zerg_attack_can_continue_after_killing_defenders(
+    bot, lost, left, roaches, army_gain, recover
+):
+    pressure = await begin_assault(bot, count=lost + left)
+    bot.time = 181
+    score = bot.state.score
+    score.killed_minerals_economy = 550
+    score.killed_minerals_army = 300
+    await pressure.on_step()
+    bot.time = 219
+    await pressure.on_step()
+
+    bot.time = 219.5
+    bot.units = bot.units.filter(lambda u: not 40 <= u.tag < 40 + lost)
+    if not roaches:
+        bot.enemy_units.clear()
+    if roaches == 2:
+        second = piece(81, Unit.ROACH, 97)
+        second.is_visible = True
+        bot.enemy_units.append(second)
+    score.killed_minerals_army += army_gain
+    await pressure.on_step()
+
+    assert pressure.recovery.active is recover
+    assert bot.build.await_count == int(recover)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "race, worker_score, delay, recover",
+    [
+        (Race.Zerg, 550, 31.5, False),
+        (Race.Zerg, 550, 32, True),
+        (Race.Zerg, 0, 1, True),
+        (Race.Terran, 550, 1, True),
+        (Race.Protoss, 550, 1, True),
+    ],
+)
+async def test_defender_kills_only_buy_time_for_productive_zerg_attacks(
+    bot, race, worker_score, delay, recover
+):
+    pressure = await begin_assault(bot, race)
+    bot.time = 181
+    bot.state.score.killed_minerals_economy = worker_score
+    await pressure.on_step()
+    bot.time = 219.5 - delay
+    bot.state.score.killed_minerals_army = 75
+    await pressure.on_step()
+    hidden = piece(81, Unit.ROACH, 97)
+    hidden.is_visible = False
+    bot.enemy_units.append(hidden)
+    await lose_wave(bot, pressure)
+
+    assert pressure.recovery.active is recover
+    assert bot.build.await_count == int(recover)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("age, recover", [(4, True), (31.5, True), (32, False)])
+async def test_recent_roach_pair_is_still_dangerous_after_one_dies(bot, age, recover):
+    pressure = await begin_assault(bot)
+    bot.time = 181
+    bot.state.score.killed_minerals_economy = 400
+    await pressure.on_step()
+
+    bot.time = 219.5 - age
+    second = piece(81, Unit.ROACH, 97)
+    second.is_visible = True
+    bot.enemy_units.append(second)
+    await pressure.on_step()
+    bot.enemy_units.remove(second)
+    bot.state.score.killed_minerals_army = 75
+    await lose_wave(bot, pressure)
+
+    assert pressure.recovery.active is recover
+    assert bot.build.await_count == int(recover)
