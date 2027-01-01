@@ -26,8 +26,8 @@ STEERING = {
 class WorkerRushDefense:
     LAST_START = 180  # 이 시각(초) 이후에는 새로 시작하지 않는다
     MIN_RAIDERS = 4  # 정찰 일꾼 한두 기에는 반응하지 않는다
-    START_RADIUS = 12
-    HOLD_RADIUS = 16
+    START_RADIUS = 18
+    HOLD_RADIUS = 20
     WEAK_HEALTH = 10
 
     def __init__(self, bot):

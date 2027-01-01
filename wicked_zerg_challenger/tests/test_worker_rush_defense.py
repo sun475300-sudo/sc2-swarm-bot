@@ -88,6 +88,22 @@ def test_it_stays_out_of_the_way_otherwise(quiet):
     assert system.allows(UnitCommand(A.MOVE_MOVE, bot.workers[0]))
 
 
+def test_the_drones_go_out_together_before_the_raiders_reach_the_mineral_line():
+    """Waiting until the raiders are 12 away costs the first drones one by one."""
+    bot = Bot(foe_x=16.0)
+    assert defence(bot).active
+    assert jobs(bot) == ["attack"] * 12
+
+
+def test_the_defence_goes_on_while_the_raiders_step_back_a_little():
+    bot = Bot(foe_x=16.0)
+    system = defence(bot)
+    for foe in bot.enemy_units:
+        foe.position = Point2((18.5, 0.0))
+    system.on_step()
+    assert system.active
+
+
 def test_a_drone_hits_the_weakest_raider_it_can_reach():
     bot = Bot(drones=1, foes=5)
     strong, weak = bot.enemy_units[0], bot.enemy_units[3]
