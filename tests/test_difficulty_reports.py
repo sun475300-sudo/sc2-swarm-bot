@@ -122,3 +122,32 @@ def test_published_samples_are_complete_and_sequential():
     assert series
     for directory in series:
         check_sequence(directory)
+
+
+def test_offline_board_includes_all_s1_matches_and_their_replay_clocks():
+    html = (ROOT.parent / "sc2-difficulty.html").read_text(encoding="utf-8")
+    match = re.search(
+        r'<script id="data" type="application/json">(.*?)</script>', html, re.S
+    )
+    assert match
+    board = json.loads(match.group(1))
+    assert board["stages"] == list(STAGES)
+    reports = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted((ROOT / "s1").glob("*.json"))
+    ]
+    records = board["records"]
+    assert len(records) == len(reports)
+    clocks = board["replayLoops"]
+    expected = set()
+    for record, report in zip(records, reports):
+        assert {k: v for k, v in record.items() if k != "note"} == report
+        for row in report["games"]:
+            seed = str(row["random_seed"])
+            assert seed not in expected
+            expected.add(seed)
+            loops = clocks[seed]
+            assert (
+                type(loops) is int and 0 < loops <= (report["max_game_time"] + 2) * 22.4
+            )
+    assert set(clocks) == expected
