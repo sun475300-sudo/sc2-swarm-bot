@@ -3104,3 +3104,69 @@ def test_a_pylon_kill_preserves_home_defense_and_reserve_timeout(bot, attack):
     for ling in squad:
         assert (ling.tag in pressure.deployed) is not attack
         ling.attack.assert_called_once_with(enemy.position if attack else pressure.spawn)
+
+
+def ling_pack_at_expansion(bot):
+    pressure, worker, hatch, wave = zerg_escort_at_expansion(bot)
+    hatch.is_ready = False
+    bot.time = 117.86
+    pressure._advance()
+    pack = [
+        piece(70 + i, Unit.ZERGLING, x)
+        for i, x in enumerate((11, 10.5, 10, 11.25, 11.5, 9))
+    ]
+    for enemy in pack:
+        enemy.is_visible = True
+        enemy.target_in_range.return_value = False
+    pack[0].target_in_range.side_effect = lambda unit: unit == worker
+    bot.enemy_units.extend(pack)
+    bot.time = 118.39
+    return pressure, worker, wave, pack
+
+
+def test_lings_switch_from_the_hatchery_to_the_near_edge_of_an_attacking_pack(bot):
+    pressure, worker, wave, pack = ling_pack_at_expansion(bot)
+    worker.health -= 5
+    pressure._advance()
+    for ling in wave:
+        ling.attack.assert_called_once_with(pack[-1])
+
+
+@pytest.mark.parametrize(
+    "condition", ["hidden", "distant", "other_unit", "small", "late", "cleared"]
+)
+def test_only_a_visible_nearby_ling_pack_changes_the_escort_target(bot, condition):
+    pressure, worker, wave, pack = ling_pack_at_expansion(bot)
+    if condition == "hidden":
+        pack[-1].is_visible = False
+    elif condition == "distant":
+        bot.enemy_units.remove(pack[-2])
+        scout = piece(85, Unit.ZERGLING, x=30)
+        scout.is_visible = True
+        bot.enemy_units.append(scout)
+    elif condition == "other_unit":
+        pack[-2].type_id = Unit.DRONE
+    elif condition == "small":
+        bot.enemy_units.remove(pack[-2])
+    elif condition == "late":
+        bot.time = pressure.RECOVERY_AT
+    elif condition == "cleared":
+        pressure.spawn_cleared = True
+    worker.health -= 5
+    pressure._advance()
+    for ling in wave:
+        ling.attack.assert_called_once_with(pack[0])
+
+
+@pytest.mark.parametrize("situation", ["intact", "out_of_range", "attacker_hidden"])
+def test_a_ling_pack_without_a_confirmed_hit_does_not_redirect_the_wave(bot, situation):
+    pressure, worker, wave, pack = ling_pack_at_expansion(bot)
+    if situation != "intact":
+        worker.health -= 5
+    if situation == "out_of_range":
+        pack[0].target_in_range.side_effect = lambda _: False
+    elif situation == "attacker_hidden":
+        pack[0].is_visible = False
+    pressure._advance()
+    for ling in wave:
+        ling.attack.assert_not_called()

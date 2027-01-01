@@ -494,10 +494,21 @@ class PoolPressure:
         self.escort_health = {w.tag: w.health for w in workers}
         if not hit:
             return None
-        for enemy in b.enemy_units(Unit.ZERGLING):
-            if enemy.is_visible and any(enemy.target_in_range(w) for w in hit):
-                return enemy
+        enemies = b.enemy_units(Unit.ZERGLING).visible
+        for enemy in enemies:
+            if any(enemy.target_in_range(w) for w in hit):
+                return self._escort_target(enemy, enemies)
         return None
+
+    def _escort_target(self, attacker, enemies):
+        b = self.bot
+        if self.recovery.active or self.spawn_cleared or b.time >= self.RECOVERY_AT:
+            return attacker
+        # 호위병을 문 저글링이 무리 안쪽에 있으면 진입 방향의 앞줄부터 교전한다.
+        pack = enemies.closer_than(9, attacker)
+        if pack.amount < self.WAVE_SIZE:
+            return attacker
+        return pack.closest_to(b.townhalls.first)
 
     def _terran_defenders(self):
         b = self.bot
