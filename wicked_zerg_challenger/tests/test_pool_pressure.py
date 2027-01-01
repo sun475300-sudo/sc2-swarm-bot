@@ -2210,3 +2210,102 @@ async def test_started_spire_keeps_first_mutalisk_gas_after_departure(bot, mode)
     await pressure.on_step()
     kind = Unit.ZERGLING if mode == "save" else Unit.ROACH
     bot.larva.first.train.assert_called_once_with(kind)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", ["unreachable", "other_drone", "other_order", "new_booking", "no_error"]
+)
+async def test_only_a_confirmed_failed_spire_order_releases_its_reservation(bot, failure):
+    from sc2.data import ActionResult
+
+    from local_training.production_resilience import ProductionResilience
+
+    pressure = guarded_zerg_base(bot)
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.time, bot.minerals, bot.vespene = 387.32, 355, 200
+    bot.actions = []
+    builder = bot.workers.first
+    actual_build = bot.build
+
+    def issue(kind, **kwargs):
+        bot.actions.append(SimpleNamespace(ability=AbilityId.ZERGBUILD_SPIRE, unit=builder))
+        return True
+
+    actual_build.side_effect = issue
+    ProductionResilience(bot)
+    await pressure.on_step()
+    assert actual_build.await_count == 1
+    assert bot.build_reservations == {Unit.SPIRE: bot.time}
+
+    bot.actions.clear()
+    pressure.deployed = bot.units(Unit.ROACH).tags
+    error = SimpleNamespace(
+        ability_id=AbilityId.ZERGBUILD_SPIRE.value,
+        unit_tag=builder.tag,
+        result=ActionResult.CouldntReachTarget.value,
+    )
+    bot.time, bot.minerals, bot.vespene = 392.68, 240, 212
+    if failure == "other_drone":
+        error.unit_tag = bot.workers[-1].tag
+    elif failure == "other_order":
+        error.ability_id = AbilityId.ZERGBUILD_ROACHWARREN.value
+    elif failure == "new_booking":
+        bot.build_reservations[Unit.SPIRE] = 390.0
+    bot.state.action_errors = [] if failure == "no_error" else [error]
+    stamp = bot.build_reservations[Unit.SPIRE]
+    await pressure.on_step()
+    if failure == "unreachable":
+        assert actual_build.await_count == 2
+        assert bot.build_reservations == {Unit.SPIRE: bot.time}
+        assert actual_build.await_args_list[0].kwargs["near"].distance_to(
+            actual_build.await_args_list[1].kwargs["near"]
+        ) > 3
+    else:
+        assert actual_build.await_count == 1
+        assert bot.build_reservations == {Unit.SPIRE: stamp}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode", ["needed", "both", "expired", "no_spire", "attack", "urgent", "pending"]
+)
+async def test_speed_upgrade_respects_the_first_muta_after_the_opening(bot, mode):
+    from production_controller import ProductionController
+    from strict_upgrade_priority import StrictUpgradePriority
+
+    pressure = await start_recovery_spire(bot)
+    bot.structures[-1].is_ready = False
+    bot.time = 540
+    bot.minerals, bot.vespene = 340, 127
+    bot.state.upgrades = set()
+    board = Mock(production_queue={0: []})
+    controller = ProductionController(bot, board)
+    bot.production_controller = controller
+    manager = StrictUpgradePriority(bot)
+    pool = bot.structures(Unit.SPAWNINGPOOL).first
+    if mode == "both":
+        bot.vespene = 200
+    elif mode == "expired":
+        bot.time += 20
+    elif mode == "no_spire":
+        bot.structures.pop()
+    elif mode == "attack":
+        ground_enemy(bot)
+    elif mode == "urgent":
+        board.production_queue[0].append((Unit.QUEEN, 1, "defense"))
+    elif mode == "pending":
+        bot.already_pending.side_effect = lambda kind: int(kind == Unit.MUTALISK)
+
+    assert not await pressure.on_step()
+    await manager.on_step()
+    if mode == "needed":
+        pool.research.assert_not_called()
+        assert manager.reserved_gas == 0
+        bot.time += 5
+        bot.structures[-1].is_ready = True
+        bot.calculate_supply_cost = Mock(return_value=2)
+        controller.first_muta.handoff(controller)
+        bot.larva.first.train.assert_called_once_with(Unit.MUTALISK)
+        await manager.on_step()
+    pool.research.assert_called_once()

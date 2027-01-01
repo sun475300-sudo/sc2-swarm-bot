@@ -2,11 +2,8 @@
 """
 Strict Upgrade Priority System - 엄격한 업그레이드 우선순위
 
-가스 100 모이면 발업(Metabolic Boost)부터 무조건 찍고
-다른 가스 지출(건물, 유닛) 차단
-
-문제: 가스를 건물 짓는 데 다 써서 발업이 몇 분씩 지연됨
-해결: 가스 예약 시스템으로 발업 우선순위 강제
+저글링 발업용 가스 100을 미리 확보한다.
+오프닝에서 둥지탑을 짓고 첫 무탈리스크를 기다리는 동안에는 두 비용을 함께 확인한다.
 """
 
 from typing import Optional, Set
@@ -14,6 +11,7 @@ from typing import Optional, Set
 from sc2.ids.unit_typeid import UnitTypeId
 from sc2.ids.upgrade_id import UpgradeId
 
+from local_training.production.air_tech import FirstMutalisk
 from utils.logger import get_logger
 
 
@@ -116,6 +114,11 @@ class StrictUpgradePriority:
         if UpgradeId.ZERGLINGMOVEMENTSPEED in self.upgrade_in_progress:
             return
         if self._should_reserve_third_base_minerals():
+            return
+
+        controller = getattr(self.bot, "production_controller", None)
+        first_muta = getattr(controller, "first_muta", None)
+        if isinstance(first_muta, FirstMutalisk) and first_muta.reserves_gas(controller):
             return
 
         upgrade_info = self.CRITICAL_UPGRADES[UpgradeId.ZERGLINGMOVEMENTSPEED]

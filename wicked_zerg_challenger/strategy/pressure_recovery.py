@@ -1,6 +1,7 @@
 """초반 압박이 막히면 광물 채취를 복구하고 바퀴 생산을 준비한다."""
 
-from sc2.data import Race
+from sc2.data import ActionResult, Race
+from sc2.ids.ability_id import AbilityId
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 
 from local_training.production.air_tech import (
@@ -22,6 +23,7 @@ class PressureRecovery:
         self.active = False
         self.spire_retry_until = 0
         self.first_muta = None
+        self.spire_builder = None
         self._reset_budget()
         self.ling_swarm = False
         self.contact_losses = 0
@@ -180,12 +182,31 @@ class PressureRecovery:
             return self.first_muta.needed(b)
         return b.time < self.spire_retry_until and not spire_started(b)
 
+    def _release_unreachable_spire(self):
+        b = self.bot
+        if self.spire_builder is None:
+            return
+        issued_at, worker = self.spire_builder
+        self.spire_builder = None
+        reservations = getattr(b, "build_reservations", {})
+        if reservations.get(Unit.SPIRE) != issued_at:
+            return
+        for error in getattr(b.state, "action_errors", ()):
+            if (
+                error.unit_tag == worker
+                and error.ability_id == AbilityId.ZERGBUILD_SPIRE.value
+                and error.result == ActionResult.CouldntReachTarget.value
+            ):
+                del reservations[Unit.SPIRE]
+                return
+
     async def _order_spire(self, home, wait):
         b = self.bot
         near = home.position.towards(b.game_info.map_center, 5)
         retry = b.time < self.spire_retry_until
         if retry:
-            # 일벌레가 도착했을 때 자리가 막히면 이동 경로 옆을 한 번 더 확인한다.
+            # 실제 경로 실패만 예약을 풀고, 이동 경로 옆을 한 번 더 확인한다.
+            self._release_unreachable_spire()
             x, y = near - home.position
             near = home.position.offset((y, -x))
             self.spire_retry_until = 0
@@ -195,6 +216,14 @@ class PressureRecovery:
         if ordered:
             if not retry:
                 self.spire_retry_until = b.time + wait
+                self.spire_builder = next(
+                    (
+                        (b.time, action.unit.tag)
+                        for action in getattr(b, "actions", ())
+                        if action.ability == AbilityId.ZERGBUILD_SPIRE
+                    ),
+                    None,
+                )
             self.first_muta = FirstMutalisk(b.time + 4 * wait)
         return ordered
 

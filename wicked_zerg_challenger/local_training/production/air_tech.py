@@ -54,16 +54,26 @@ class FirstMutalisk:
             and bot.can_afford(Unit.MUTALISK)
         )
 
-    def handoff(self, controller):
+    def _can_wait_for_air(self, controller):
         b = controller.bot
-        if not self.ready(b) or controller.blackboard.production_queue[0]:
-            return
-        if any(
+        return not controller.blackboard.production_queue[0] and not any(
             e.is_visible
             and e.can_attack_ground
             and any(e.distance_to(base) < 18 for base in b.townhalls)
             for e in b.enemy_units
-        ):
+        )
+
+    def reserves_gas(self, controller):
+        b = controller.bot
+        return (
+            b.vespene < 200
+            and self.needed(b)
+            and b.structures(Unit.SPIRE).exists
+            and self._can_wait_for_air(controller)
+        )
+
+    def handoff(self, controller):
+        if not self.ready(controller.bot) or not self._can_wait_for_air(controller):
             return
         if controller.train_available(Unit.MUTALISK):
             self.deadline = 0
