@@ -3377,3 +3377,109 @@ def test_a_gateway_detour_is_released_when_it_is_no_longer_useful(bot, reason):
     else:
         ling.move.assert_not_called()
         ling.attack.assert_not_called()
+
+
+def rebuilding_mineral_line(bot):
+    pressure = recovery_army(bot)
+    pressure.recovery.ling_swarm = True
+    bot.enemy_race = Race.Zerg
+    bot.time = 191.25
+    bot.supply_workers = 13
+    bot.workers.append(piece(99, Unit.DRONE, 8.5))
+    bot.units.append(piece(55, Unit.QUEEN))
+    gas = piece(501, Unit.EXTRACTOR, 3)
+    gas.assigned_harvesters = 3
+    bot.structures.append(gas)
+    bot.structures(Unit.ROACHWARREN).first.is_ready = False
+    for i, x in enumerate((10, 12, -25), 120):
+        patch = piece(i, Unit.MINERALFIELD, x)
+        patch._proto.pos = patch.position
+        bot.mineral_field.append(patch)
+    return pressure
+
+
+@pytest.mark.asyncio
+async def test_repelled_ling_wave_puts_one_spine_between_home_and_its_minerals(bot):
+    pressure = rebuilding_mineral_line(bot)
+    bot.unit_tags_received_action.add(99)
+    await pressure._produce()
+    bot.build.assert_awaited_once_with(
+        Unit.SPINECRAWLER,
+        near=Point2((8.4, 5)),
+        build_worker=bot.workers[8],
+        random_alternative=False,
+        placement_step=1,
+    )
+    assert not any(larva.train.called for larva in bot.larva)
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.SPINECRAWLER)
+    await pressure._produce()
+    bot.build.assert_awaited_once()
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "normal", "other_race", "cleared", "late", "short", "escorting",
+        "no_warren", "existing", "distant_minerals", "busy", "building",
+    ],
+)
+async def test_mineral_spine_does_not_interrupt_normal_production(bot, case):
+    pressure = rebuilding_mineral_line(bot)
+    if case == "normal":
+        pressure.recovery.ling_swarm = False
+    elif case == "other_race":
+        bot.enemy_race = Race.Protoss
+    elif case == "cleared":
+        pressure.spawn_cleared = True
+    elif case == "late":
+        bot.time = 208
+    elif case == "short":
+        bot.supply_workers = 12
+    elif case == "escorting":
+        pressure.escorts.add(99)
+    elif case == "no_warren":
+        bot.structures.remove(bot.structures(Unit.ROACHWARREN).first)
+        bot.already_pending.side_effect = lambda kind: int(kind == Unit.ROACHWARREN)
+    elif case == "existing":
+        bot.structures.append(piece(211, Unit.SPINECRAWLER))
+    elif case == "distant_minerals":
+        bot.mineral_field = Units([bot.mineral_field[-1]], bot)
+    elif case == "busy":
+        bot.unit_tags_received_action.update(bot.workers.tags)
+    elif case == "building":
+        bot.townhalls.first.is_ready = False
+    await pressure._produce()
+    bot.build.assert_not_awaited()
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+
+
+@pytest.mark.asyncio
+async def test_mineral_spine_saves_briefly_but_failed_placement_releases_larvae(bot):
+    pressure = rebuilding_mineral_line(bot)
+    bot.can_afford.side_effect = lambda kind: kind != Unit.SPINECRAWLER
+    await pressure._produce()
+    bot.build.assert_not_awaited()
+    assert not any(larva.train.called for larva in bot.larva)
+    bot.can_afford.side_effect = None
+    bot.build.return_value = False
+    await pressure._produce()
+    assert bot.build.await_args.args == (Unit.SPINECRAWLER,)
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+
+
+@pytest.mark.asyncio
+async def test_mineral_spine_does_not_save_twice_while_builder_is_walking(bot):
+    pressure = rebuilding_mineral_line(bot)
+    await pressure._produce()
+    bot.build.assert_awaited_once()
+    bot.time += 0.54
+    bot.can_afford.side_effect = lambda kind: kind != Unit.SPINECRAWLER
+    await pressure._produce()
+    bot.build.assert_awaited_once()
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+    bot.time += 0.54
+    bot.can_afford.side_effect = None
+    await pressure._produce()
+    bot.build.assert_awaited_once()

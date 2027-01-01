@@ -28,6 +28,7 @@ class PressureRecovery:
         self.blocked_warren_builder = None
         self._reset_budget()
         self.ling_swarm = False
+        self.spine_ordered = False
         self.contact_losses = 0
         self.previous = set()
         self.exposed = set()
@@ -168,6 +169,42 @@ class PressureRecovery:
         if not b.can_afford(Unit.ROACHWARREN):
             return True
         return await self._order_warren(home, escorts, miners)
+
+    async def guard_minerals(self, home, escorts):
+        b = self.bot
+        # 첫 바퀴가 도착하기 직전의 저글링 역습만 대비한다.
+        if (
+            b.enemy_race != Race.Zerg
+            or not self.ling_swarm
+            or self.spine_ordered
+            or b.time >= 208
+            or not home.is_ready
+            or b.supply_workers - len(b.workers.tags & escorts) < 13
+            or not b.structures(Unit.ROACHWARREN)
+            or b.structures(Unit.SPINECRAWLER)
+            or b.already_pending(Unit.SPINECRAWLER)
+        ):
+            return False
+        fields = b.mineral_field.closer_than(10, home)
+        if not fields:
+            return False
+        minerals = fields.center
+        if home.distance_to(minerals) < 1:
+            return False
+        near = home.position.towards(minerals, 3.4)
+        builder = self._replacement_builder(home, near, escorts)
+        if builder is None:
+            return False
+        if not b.can_afford(Unit.SPINECRAWLER):
+            return True
+        self.spine_ordered = await b.build(
+            Unit.SPINECRAWLER,
+            near=near,
+            build_worker=builder,
+            random_alternative=False,
+            placement_step=1,
+        )
+        return self.spine_ordered
 
     def _observe_warren_order(self):
         b = self.bot
