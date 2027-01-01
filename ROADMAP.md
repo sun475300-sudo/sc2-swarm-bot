@@ -8,6 +8,10 @@
 
 [8단계 시험 계획](docs/SC2_DIFFICULTY_PLAN.md) · [단계별 실제 성적](docs/reports/sc2-difficulty.md) · [승급 실행기](docs/README.md#난이도별-100경기-검증)
 
+### CheatInsane 개선과 장기 검증
+
+[상세 실행 계획](docs/CHEATINSANE_IMPROVEMENT_PLAN.md)에 종족별 패인, 비교할 경기 시각과 합격 조건을 정리했습니다. 개선 버전의 [정식 100경기 평가](docs/reports/sc2-difficulty.md)와 고정 버전의 [1만 경기 장기 검증](docs/reports/cheatinsane-campaign.md)은 결과를 따로 기록합니다.
+
 ### 초기 테란전 두 경기
 
 2026년 12월 29일 [정찰 판단](docs/reports/2026-12-29-scout.md)과 [일꾼 대피](docs/reports/2026-12-29-workers.md)를 수정한 뒤 전차 대응, 여왕 명령, 경기 기록, 진형과 정찰 경로를 점검했습니다. 아래는 [`bd53ff3`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/bd53ff3cc53f7e2c2ce4cbb95f4cc0e1fa808a8b)의 결과입니다.
@@ -22,14 +26,24 @@
 
 ## 남은 일
 
+[첫 200경기](data/reports/long-campaign/s1/002.json)에서 패배 94건 중 47건은 프로토스전, 38건은 테란전이었습니다. 다음 순서는 이 기준 표본에서 정했습니다. 이후에는 [실제 재대전](docs/reports/2027-01-01-insane-rematches.md)과 최신 100경기에서 확인한 손실을 따라 조정합니다.
+
+| 순서 | 할 일 | 확인 방법 |
+| --- | --- | --- |
+| 1 | 프로토스전 관문 돌파와 증원 손실 줄이기 | 연결체와 수정탑을 확인한 시각, 저글링이 실제로 공격한 대상, 두 번째 적 병력 출현, 첫 부대 전멸 뒤 바퀴 손실을 비교합니다. |
+| 2 | 테란전 첫 해병 이후 전투 개선하기 | 180초까지 건설로봇 처치와 후속 해병의 생존, 270~540초 불곰·전차 피해를 재대전으로 검증합니다. |
+| 3 | 저그전 기술 전환과 첫 무탈리스크 생존 확인하기 | 번식지·둥지탑 완성부터 대공 사거리 진입, 이동 명령 취소, 생존 시간과 처치를 함께 봅니다. |
+| 4 | CheatInsane 정식 100경기 검증하기 | 한 커밋에서 저그 34·프로토스 33·테란 33경기를 완료합니다. 80승에 미달하면 해당 시도를 보존하고 수정 후 새 100경기로 재도전합니다. |
+| 병행 | [장기 검증](docs/SC2_LONG_CAMPAIGN.md) 이어가기 | 기준 버전으로 100경기씩 총 100구간을 마치며 [시드와 리플레이 해시](data/reports/long-campaign/s1/)를 검산합니다. |
+
+### 별도 비교 과제
+
 | 순서 | 할 일 | 확인 방법 |
 | --- | --- | --- |
 | 1 | 공성 전차 앞 일꾼 대피와 보병전 손실 점검 | [최종 두 경기](docs/reports/2026-12-29-tanks.md#다음에-확인할-교전)에서 시드 0은 16분 18초부터 약 31초간 공성 전차에 일꾼 29기를 잃었습니다. 시드 1은 15분 이후 해병·불곰에 저글링 161기를 잃었습니다. 첫 피해 시점과 대피·집결 명령을 대조합니다. |
-| 2 | 종족별 패배 비교 | 고정한 시드와 맵에서 승리·패배 리플레이를 비교하고 수정 전후의 첫 교전·손실·생산 시각을 확인합니다. |
-| 3 | 긴급 방어와 병력 배치 점검 | 위협 단계, 저글링 생산, 가시 촉수 건설, 확장 기지 피해를 함께 기록합니다. [방어 설정](wicked_zerg_challenger/config/unit_configs.py)의 `DefenseConfig`를 검토합니다. |
-| 4 | 난이도별 100경기로 승률 측정 | 단계별로 봇 버전을 고정하고 세 종족을 34·33·33경기씩 순환 편성합니다. 80승에 못 미치면 원인을 고친 뒤 새 100경기를 치릅니다. |
-| 5 | 주문 유닛 제어 방식 비교 | [호출부](wicked_zerg_challenger/bot_step_integration.py)의 `SpellcasterAutomation`과 [정의](wicked_zerg_challenger/spellcaster_automation.py)의 `SpellCasterAutomation`이 다릅니다. [현재 처리 경로](wicked_zerg_challenger/spell_unit_manager.py)와 같은 조건에서 비교합니다. |
-| 6 | AI Arena 출전 준비 | 시즌 맵과 서버 접속을 확인합니다. 기존 문서의 프레임당 320ms 제한도 출전 시즌 규정과 대조합니다. [기존 통계 페이지](https://aiarena.net/competitions/stats/3116/overview/winsbytime)의 대상 봇도 확인합니다. |
+| 2 | 긴급 방어와 병력 배치 점검 | 위협 단계, 저글링 생산, 가시 촉수 건설, 확장 기지 피해를 함께 기록합니다. [방어 설정](wicked_zerg_challenger/config/unit_configs.py)의 `DefenseConfig`를 검토합니다. |
+| 3 | 주문 유닛 제어 방식 비교 | [호출부](wicked_zerg_challenger/bot_step_integration.py)의 `SpellcasterAutomation`과 [정의](wicked_zerg_challenger/spellcaster_automation.py)의 `SpellCasterAutomation`이 다릅니다. [현재 처리 경로](wicked_zerg_challenger/spell_unit_manager.py)와 같은 조건에서 비교합니다. |
+| 4 | AI Arena 출전 준비 | 시즌 맵과 서버 접속을 확인합니다. 기존 문서의 프레임당 320ms 제한도 출전 시즌 규정과 대조합니다. [기존 통계 페이지](https://aiarena.net/competitions/stats/3116/overview/winsbytime)의 대상 봇도 확인합니다. |
 
 장기 과제에는 셀프플레이 학습, Rust 가속 확대와 군집 제어의 드론 관제 연구 적용이 있습니다.
 

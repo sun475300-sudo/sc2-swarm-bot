@@ -7,6 +7,7 @@
 | --- | --- |
 | 내장 AI와 대전하기 | [엔진과 맵 준비](#엔진과-맵-준비) · [한 경기 실행](#한-경기-실행) · [여러 경기 실행](#여러-경기-실행과-승률-판정) |
 | 중간 난이도부터 100경기씩 검증하기 | [8단계 시험 계획과 승급 기준](SC2_DIFFICULTY_PLAN.md) · [시작과 재개](#난이도별-100경기-검증) · [실제 결과](reports/sc2-difficulty.md) |
+| CheatInsane 80승에 도전하기 | [종족별 개선 순서, 같은 시드 비교와 정식 승급 절차](CHEATINSANE_IMPROVEMENT_PLAN.md) · [우선순위와 후속 과제](../ROADMAP.md#남은-일) |
 | CheatInsane 1만 경기 장기 검증 | [누적 기록과 시간 예측](reports/cheatinsane-campaign.md) · [첫 구간의 패인](reports/2027-01-01-cheatinsane.md) · [실행과 재개](SC2_LONG_CAMPAIGN.md) · [경기별 결과와 리플레이 해시](../data/reports/long-campaign/s1/) |
 | 패인을 고친 뒤 같은 조건으로 재대전 | [바퀴 증원, 공중 전환, 테란전 방어](reports/2027-01-01-insane-rematches.md) · [경기별 비교 수치](../data/reports/2027-01-01-insane-rematches.json) |
 | CheatMoney 평가와 재검증 | [승급 100경기](../data/reports/difficulty/s1/07-CheatMoney-00.json) · [후반 생산 수정과 새 시드 검증](reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [버전별 경기 기록](../data/reports/2026-12-30-cheatmoney-comparison.json) · [저그전 한 경기](../README.md#cheatmoney-저그전-한-경기) |
