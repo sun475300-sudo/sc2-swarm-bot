@@ -82,6 +82,7 @@ local_training/hierarchical_rl/improved_hierarchical_rl.py
 local_training/hot_reload.py
 local_training/performance_optimizer.py
 local_training/production/__init__.py
+local_training/production/air_tech.py
 local_training/production/counter_units.py
 local_training/production/expansion_manager.py
 local_training/production/unit_production.py
@@ -113,6 +114,7 @@ strategy/build_order_optimizer.py
 strategy/late_game_optimizer.py
 strategy/pool_pressure.py
 strategy/pressure_recovery.py
+strategy/pressure_waves.py
 strategy/proxy_hatchery.py
 strategy/timing_attacks.py
 strategy_manager.py

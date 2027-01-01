@@ -751,29 +751,25 @@ class BotStepIntegrator:
             if getattr(sm, "_pending_anti_air_tech", False):
                 sm._pending_anti_air_tech = False
                 b = self.bot
-                if b.townhalls.exists:
+                from local_training.production.air_tech import (
+                    lair_ready,
+                    spire_started,
+                    start_lair,
+                )
+
+                if not lair_ready(b):
+                    start_lair(b)
+                elif b.townhalls.exists:
                     near_pos = b.townhalls.first.position.towards(
                         b.game_info.map_center, 5
                     )
-                    # Hydra Den
                     if (
                         not b.structures(UnitTypeId.HYDRALISKDEN).exists
                         and b.already_pending(UnitTypeId.HYDRALISKDEN) == 0
                         and b.can_afford(UnitTypeId.HYDRALISKDEN)
                     ):
                         await b.build(UnitTypeId.HYDRALISKDEN, near=near_pos)
-                    # Spire (Lair 이상)
-                    has_lair = (
-                        b.structures(UnitTypeId.LAIR).exists
-                        or b.structures(UnitTypeId.HIVE).exists
-                    )
-                    if (
-                        has_lair
-                        and not b.structures(UnitTypeId.SPIRE).exists
-                        and not b.structures(UnitTypeId.GREATERSPIRE).exists
-                        and b.already_pending(UnitTypeId.SPIRE) == 0
-                        and b.can_afford(UnitTypeId.SPIRE)
-                    ):
+                    if not spire_started(b) and b.can_afford(UnitTypeId.SPIRE):
                         await b.build(UnitTypeId.SPIRE, near=near_pos)
 
             # 2) Spore Crawler 건설 (Stargate 감지 시)
@@ -3404,28 +3400,12 @@ class BotStepIntegrator:
                         return
 
             # === 2. 레어 진화 확인 (히드라 굴 전제 조건) ===
-            lair = self.bot.structures(UnitTypeId.LAIR)
-            hive = self.bot.structures(UnitTypeId.HIVE)
-            has_lair_or_higher = lair.ready.exists or hive.ready.exists
-            lair_pending = self.bot.already_pending(UnitTypeId.LAIR) > 0
+            from local_training.production.air_tech import lair_ready, start_lair
 
-            if not has_lair_or_higher and not lair_pending:
-                # 해처리에서 레어 진화 시작
-                hatcheries = self.bot.structures(UnitTypeId.HATCHERY).ready
-                pools = self.bot.structures(UnitTypeId.SPAWNINGPOOL).ready
-                if (
-                    hatcheries.exists
-                    and pools.exists
-                    and self.bot.can_afford(UnitTypeId.LAIR)
-                ):
-                    # idle 해처리 찾기
-                    for hatch in hatcheries:
-                        if hasattr(hatch, "is_idle") and hatch.is_idle:
-                            self.bot.do(hatch(UnitTypeId.LAIR))
-                            self.logger.info(
-                                f"[ANTI-AIR] [{int(game_time)}s] [*] Upgrading to Lair for Hydralisk Den [*]"
-                            )
-                            return
+            has_lair_or_higher = lair_ready(self.bot)
+            if not has_lair_or_higher and start_lair(self.bot):
+                self.logger.info(f"[ANTI-AIR] [{int(game_time)}s] Upgrading to Lair")
+                return
 
             # === 3. 히드라리스크 굴 건설 ===
             hydra_dens = self.bot.structures(UnitTypeId.HYDRALISKDEN)

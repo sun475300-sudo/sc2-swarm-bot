@@ -7,6 +7,7 @@ from sc2.ids.unit_typeid import UnitTypeId as Unit
 from sc2.position import Point2
 
 from strategy.pressure_recovery import PressureRecovery
+from strategy.pressure_waves import PressureWaves
 
 
 class PoolPressure:
@@ -46,6 +47,7 @@ class PoolPressure:
         self.search_until = 0.0
         self.last_inject = {}
         self.recovery = PressureRecovery(bot)
+        self.waves = PressureWaves(bot)
 
     async def on_step(self) -> bool:
         """오프닝 중에는 생산과 진군을 함께 관리하고 이후 기존 관리자에게 넘긴다."""
@@ -204,6 +206,7 @@ class PoolPressure:
         worker_target = self._worker_target()
         warren = self.recovery.active and b.structures(Unit.ROACHWARREN).ready
         guards = 0
+        screen = self.waves.screen_shortage(self.deployed, self.WAVE_SIZE)
         if warren:
             guards = b.units(Unit.ROACH).amount + b.already_pending(Unit.ROACH)
         for larva in b.larva:
@@ -231,7 +234,7 @@ class PoolPressure:
                 continue
             if not pool_ready or supply < 1:
                 break
-            if can_guard:
+            if can_guard and (guards < self.HOME_GUARDS or screen <= 0):
                 if not self._train(larva, Unit.ROACH):
                     break
                 supply -= 2
@@ -239,6 +242,7 @@ class PoolPressure:
                 continue
             if self._train(larva, Unit.ZERGLING):
                 supply -= 1
+                screen -= 2
 
     def _inject(self, queens):
         b = self.bot
@@ -370,6 +374,8 @@ class PoolPressure:
         if self.reserve_since is None:
             self.reserve_since = b.time
         if self.spawn_cleared or self._wave_ready(waiting):
+            if self.recovery.active:
+                self.waves.sent(waiting)
             self.deployed.update(ling.tag for ling in waiting)
             self.attacking = True
             self.reserve_since = None
@@ -382,7 +388,11 @@ class PoolPressure:
             guards = sum(u.type_id == Unit.ROACH for u in waiting)
             if b.enemy_race == Race.Zerg:
                 return guards >= self.ZERG_ROACH_WAVE or age >= self.ZERG_RALLY_TIMEOUT
-            return (full and guards >= 3) or age >= 3 * self.MAX_WAIT
+            if age >= 3 * self.MAX_WAIT:
+                return True
+            return full and guards >= 3 and not self.waves.waiting_for_result(
+                guards, self.WAVE_SIZE, len(waiting) - guards
+            )
         if b.enemy_race == Race.Terran:
             return len(waiting) >= self.MARINE_WAVE or age >= self.MAX_WAIT
         return full or (age >= self.MAX_WAIT if self.attacking else b.time > 130)
@@ -411,7 +421,10 @@ class PoolPressure:
 
         # 이미 전진 중인 부대와 새로 태어난 증원 병력은 따로 센다.
         army = b.units({Unit.ZERGLING, Unit.ROACH})
+        self.waves.observe(army, self.spawn)
         self.deployed.intersection_update(army.tags)
+        if self.recovery.active and not self.spawn_cleared:
+            self.waves.recall(army, self.deployed, self.MAX_WAIT, self.WAVE_SIZE)
         waiting = [
             unit
             for unit in army

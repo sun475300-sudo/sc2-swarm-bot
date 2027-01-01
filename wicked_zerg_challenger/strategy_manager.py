@@ -1332,12 +1332,13 @@ class StrategyManager:
             try:
                 from sc2.ids.unit_typeid import UnitTypeId
 
-                if building_manager.can_build(UnitTypeId.SPIRE):
-                    building_manager.request_tech_structure(
-                        UnitTypeId.SPIRE,
-                        requester="StrategyManager-AirThreat",
-                        priority=75,
-                    )
+                if building_manager.can_build(
+                    UnitTypeId.SPIRE
+                ) and building_manager.request_tech_structure(
+                    UnitTypeId.SPIRE,
+                    requester="StrategyManager-AirThreat",
+                    priority=75,
+                ):
                     self.logger.info(
                         f"[{int(game_time)}s] Spire build requested via BuildingManager"
                     )
@@ -1349,10 +1350,11 @@ class StrategyManager:
             try:
                 from sc2.ids.unit_typeid import UnitTypeId
 
-                if building_coord.can_build(UnitTypeId.SPIRE):
-                    building_coord.request_building(
-                        UnitTypeId.SPIRE, "StrategyManager-AirThreat"
-                    )
+                if building_coord.can_build(
+                    UnitTypeId.SPIRE
+                ) and building_coord.request_building(
+                    UnitTypeId.SPIRE, "StrategyManager-AirThreat"
+                ):
                     self.logger.info(
                         f"[{int(game_time)}s] Spire build requested via BuildingCoordination"
                     )

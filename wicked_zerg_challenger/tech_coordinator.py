@@ -3,6 +3,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from sc2.ids.unit_typeid import UnitTypeId
 
+from local_training.production.air_tech import lair_ready, spire_started, start_lair
+
 logger = logging.getLogger("TechCoordinator")
 
 
@@ -88,7 +90,9 @@ class TechCoordinator:
         to_remove = []
         for stype in self.pending_requests:
             # If already started building (pending > 0), remove request
-            if self.bot.already_pending(stype) > 0:
+            if stype == UnitTypeId.SPIRE and spire_started(self.bot):
+                to_remove.append(stype)
+            elif self.bot.already_pending(stype) > 0:
                 to_remove.append(stype)
             # If we have the structure ready, remove request
             elif self.bot.structures(stype).ready.exists:
@@ -109,9 +113,17 @@ class TechCoordinator:
             or opening_natural_reserve_active
             or expansion_recovery_active
         )
-        if hatch_reserve_active and UnitTypeId.HATCHERY not in self.pending_requests:
-            return
-        if hatch_reserve_active and not self.bot.can_afford(UnitTypeId.HATCHERY):
+        air_only = hatch_reserve_active and UnitTypeId.HATCHERY not in self.pending_requests
+        if air_only:
+            # 앞마당을 확보한 뒤에는 대공 요청이 세 번째·네 번째 확장에 막히지 않게 한다.
+            spire = self.pending_requests.get(UnitTypeId.SPIRE)
+            if (
+                not spire
+                or spire[0] < self.PRIORITY_STRATEGY
+                or self._ready_base_count() < 2
+            ):
+                return
+        elif hatch_reserve_active and not self.bot.can_afford(UnitTypeId.HATCHERY):
             return
 
         # 2. Process requests by priority (High -> Low)
@@ -123,6 +135,13 @@ class TechCoordinator:
         )
 
         for stype, (priority, location, frame, requester) in sorted_requests:
+            if air_only and stype != UnitTypeId.SPIRE:
+                continue
+            if stype == UnitTypeId.SPIRE and not lair_ready(self.bot):
+                if start_lair(self.bot):
+                    logger.info("Morphing Lair for %s", requester)
+                    break
+                continue
             if stype == UnitTypeId.EXTRACTOR and self._should_delay_extractor():
                 continue
 
@@ -163,7 +182,7 @@ class TechCoordinator:
 
                 if not built:
                     built = await self.bot.build(stype, near=location)
-                if built is False:
+                if not built:
                     continue
 
                 logger.info(f"Executing {stype.name} for {requester} (P{priority})")

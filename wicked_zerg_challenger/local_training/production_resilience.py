@@ -1765,71 +1765,23 @@ class ProductionResilience:
         if self._should_reserve_third_base_minerals() and game_time < 300:
             return False
 
-        # Check if we already have Lair or Hive
-        if b.structures(UnitTypeId.LAIR).exists or b.structures(UnitTypeId.HIVE).exists:
-            return False
+        from local_training.production.air_tech import start_lair
 
-        # Check if Lair is already pending (Hatchery morphing to Lair)
-        if b.already_pending(UnitTypeId.LAIR) > 0:
+        if game_time - getattr(self, "_last_lair_morph_time", 0) < 30:
             return False
-
-        # Cooldown check to prevent spam
-        last_lair_morph = getattr(self, "_last_lair_morph_time", 0)
-        if game_time - last_lair_morph < 30:  # 30 second cooldown
+        if not start_lair(b):
             return False
-
-        # Check requirements: Spawning Pool must be ready
-        if not b.structures(UnitTypeId.SPAWNINGPOOL).ready.exists:
-            return False
-
-        # Check resources: Lair costs 150 minerals, 100 gas
-        if b.minerals < 150 or b.vespene < 100:
-            return False
-
-        # Find an idle Hatchery to morph
-        hatcheries = b.structures(UnitTypeId.HATCHERY).ready.idle
-        if not hatcheries.exists:
-            return False
-
-        try:
-            hatch = hatcheries.first
-            # Use ability to morph to Lair
-            result = hatch(AbilityId.UPGRADETOLAIR_LAIR)
-            if hasattr(result, "__await__"):
-                await result
-            else:
-                result_do = self.bot.do(result)
-                if hasattr(result_do, "__await__"):
-                    await result_do
-            self._last_lair_morph_time = game_time
-            logger.info(f"[{int(b.time)}s] Morphing Hatchery to Lair")
-            return True
-        except Exception as e:
-            if b.iteration % 50 == 0:
-                logger.error(f"Lair morph error: {e}")
-            return False
+        self._last_lair_morph_time = game_time
+        logger.info(f"[{int(game_time)}s] Morphing Hatchery to Lair")
+        return True
 
     async def _build_spire(self) -> bool:
-        """
-        Build Spire for Mutalisk production.
-        Requires: Lair or Hive
-        """
+        """완성된 번식지나 군락이 있고 실제 건설 명령을 보낸 경우만 성공이다."""
+        from local_training.production.air_tech import lair_ready, spire_started
+
         b = self.bot
-
-        # Check if Spire already exists or pending
-        if (
-            b.structures(UnitTypeId.SPIRE).exists
-            or b.already_pending(UnitTypeId.SPIRE) > 0
-        ):
+        if spire_started(b) or not lair_ready(b):
             return False
-
-        # Check Lair/Hive requirement
-        if (
-            not b.structures(UnitTypeId.LAIR).ready.exists
-            and not b.structures(UnitTypeId.HIVE).ready.exists
-        ):
-            return False
-
         # Check resources: Spire costs 200 minerals, 200 gas
         if not b.can_afford(UnitTypeId.SPIRE):
             return False
@@ -1837,7 +1789,8 @@ class ProductionResilience:
         # Build near townhall
         if b.townhalls.exists:
             try:
-                await b.build(UnitTypeId.SPIRE, near=b.townhalls.first.position)
+                if not await b.build(UnitTypeId.SPIRE, near=b.townhalls.first.position):
+                    return False
                 logger.info(f"[{int(b.time)}s] Building Spire for Mutalisks")
                 return True
             except Exception as e:

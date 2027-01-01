@@ -1570,3 +1570,181 @@ async def test_surplus_minerals_do_not_bypass_the_first_recovery_order(bot, scen
     assert any(larva.train.called for larva in bot.larva)
     bot.expand_now.assert_not_awaited()
     assert bot.build.await_count == int(scenario == "rejected")
+
+
+def protoss_roach_assault(bot, x=91):
+    bot.enemy_race = Race.Protoss
+    pressure = recovery_army(bot)
+    bot.time = 343
+    bot.state.score.killed_minerals_economy = 550
+    bot.state.score.killed_minerals_army = 100
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(40, 44))
+    bot.units.extend(piece(i, Unit.ZERGLING) for i in range(44, 46))
+    pressure._advance()
+    assert pressure.deployed == set(range(40, 46))
+    bot.time = 384
+    bot.units = Units([piece(i, Unit.ROACH, x) for i in range(40, 44)], bot)
+    pressure._advance()
+    return pressure
+
+
+def wipe_roaches(bot, pressure):
+    bot.time = 392
+    bot.units.clear()
+    pressure._advance()
+    bot.time = 418
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(81, 87))
+    pressure._advance()
+
+
+def test_failed_away_wave_needs_larger_reinforcements_even_after_losing_vision(bot):
+    pressure = protoss_roach_assault(bot)
+    bot.state.score.killed_minerals_army += 100
+    wipe_roaches(bot, pressure)
+    assert not pressure.deployed
+    assert not any(r.attack.called for r in bot.units)
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(87, 93))
+    pressure._advance()
+    assert pressure.deployed == bot.units.tags
+
+
+def test_second_wave_waits_for_the_first_result_without_recalling_the_front(bot):
+    pressure = protoss_roach_assault(bot)
+    reserves = [piece(i, Unit.ROACH) for i in range(81, 87)]
+    bot.units.extend(reserves)
+    pressure._advance()
+    assert not any(r.attack.called for r in reserves)
+    assert pressure.deployed == set(range(40, 44))
+    bot.state.score.killed_minerals_economy += 50
+    pressure._advance()
+    assert all(r.attack.called for r in reserves)
+
+
+@pytest.mark.parametrize("progress", ["workers", "structures", "trade", "home"])
+def test_productive_or_home_defense_losses_keep_the_normal_wave(bot, progress):
+    pressure = protoss_roach_assault(bot, 9 if progress == "home" else 91)
+    score = bot.state.score
+    if progress == "workers":
+        score.killed_minerals_economy += 50
+    elif progress == "structures":
+        score.killed_value_structures += 150
+    elif progress == "trade":
+        score.killed_minerals_army += 300
+    wipe_roaches(bot, pressure)
+    assert pressure.deployed == bot.units.tags
+
+
+@pytest.mark.parametrize("release", ["defense", "cleared", "deadline", "progress"])
+def test_failed_wave_still_protects_home_and_releases_reserves(bot, release):
+    pressure = protoss_roach_assault(bot)
+    wipe_roaches(bot, pressure)
+    assert not pressure.deployed
+    if release == "defense":
+        enemy = ground_enemy(bot)
+        pressure._advance()
+        assert not any(r.attack.called for r in bot.units)
+        bot.townhalls.first.health -= 10
+        pressure._advance()
+        for r in bot.units:
+            r.attack.assert_called_once_with(enemy.position)
+        assert not pressure.deployed
+        return
+    if release == "cleared":
+        pressure.spawn_cleared = True
+    elif release == "deadline":
+        bot.time += 3 * pressure.MAX_WAIT
+    else:
+        bot.state.score.killed_value_structures += 100
+    pressure._advance()
+    assert pressure.deployed == bot.units.tags
+
+
+def terran_front(bot, kind, count=1, *, visible=True, x=93):
+    pressure = recovery_army(bot)
+    bot.time = 335
+    bot.units = Units([piece(i, Unit.ROACH, 84) for i in range(40, 46)], bot)
+    pressure.deployed.update(bot.units.tags)
+    for i in range(count):
+        enemy = piece(100 + i, kind, x)
+        enemy.is_visible = visible
+        enemy.can_attack_ground = True
+        bot.enemy_units.append(enemy)
+    return pressure
+
+
+@pytest.mark.parametrize(
+    "kind, count", [(Unit.MARAUDER, 2), (Unit.SIEGETANKSIEGED, 1), (Unit.SIEGETANK, 1)]
+)
+def test_exposed_roaches_regroup_against_visible_armored_defenders(bot, kind, count):
+    pressure = terran_front(bot, kind, count)
+    bot.unit_tags_received_action.add(40)
+    pressure._advance()
+    bot.units.first.move.assert_not_called()
+    for roach in bot.units[1:]:
+        roach.move.assert_called_once_with(bot.townhalls.first.position)
+        roach.attack.assert_not_called()
+    bot.enemy_units.clear()
+    bot.unit_tags_received_action.clear()
+    bot.time += 1
+    pressure._advance()
+    assert not any(u.attack.called for u in bot.units)
+    bot.time += pressure.MAX_WAIT
+    pressure._advance()
+    assert all(r.attack.called for r in bot.units)
+
+
+@pytest.mark.parametrize(
+    "kind, count, visible, x",
+    [
+        (Unit.MARAUDER, 1, True, 91),
+        (Unit.MARAUDER, 3, False, 91),
+        (Unit.MARINE, 4, True, 91),
+        (Unit.SIEGETANKSIEGED, 1, False, 92),
+        (Unit.SIEGETANKSIEGED, 1, True, 57),
+        (Unit.SIEGETANKSIEGED, 1, True, 86),
+    ],
+)
+def test_scouts_fog_and_a_tank_already_in_reach_do_not_recall_the_army(
+    bot, kind, count, visible, x
+):
+    pressure = terran_front(bot, kind, count, visible=visible, x=x)
+    pressure._advance()
+    for roach in bot.units:
+        roach.move.assert_not_called()
+        roach.attack.assert_called_once_with(pressure.spawn)
+
+
+def test_ling_support_and_actual_base_damage_have_priority_over_regrouping(bot):
+    pressure = terran_front(bot, Unit.MARAUDER, 3)
+    pressure._advance()
+    assert not pressure.deployed
+    bot.units = Units([piece(i, Unit.ROACH) for i in range(40, 46)], bot)
+    bot.enemy_units.clear()
+    enemy = ground_enemy(bot)
+    enemy.type_id = Unit.MARAUDER
+    bot.townhalls.first.health -= 20
+    bot.time += 1
+    pressure._advance()
+    assert not pressure.deployed
+    for unit in bot.units:
+        unit.attack.assert_called_once_with(enemy.position)
+    bot.enemy_units.clear()
+    bot.time += 3
+    bot.units.extend(piece(i, Unit.ZERGLING) for i in range(60, 66))
+    pressure._advance()
+    assert pressure.deployed == bot.units.tags
+
+
+def test_screen_uses_larvae_after_roaches_are_safe_without_spending_the_last_guard(bot):
+    pressure = terran_front(bot, Unit.SIEGETANKSIEGED)
+    pressure._advance()
+    bot.enemy_units.clear()
+    bot.supply_workers = 19
+    bot.units = Units([piece(i, Unit.ROACH) for i in range(40, 46)], bot)
+    bot.larva = Units(bot.larva[:1], bot)
+    pressure._train_larvae(True)
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+    bot.larva.first.train.reset_mock()
+    bot.units = Units(bot.units[:3], bot)
+    pressure._train_larvae(True)
+    bot.larva.first.train.assert_called_once_with(Unit.ROACH)
