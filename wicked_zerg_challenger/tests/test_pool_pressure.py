@@ -2309,3 +2309,46 @@ async def test_speed_upgrade_respects_the_first_muta_after_the_opening(bot, mode
         bot.larva.first.train.assert_called_once_with(Unit.MUTALISK)
         await manager.on_step()
     pool.research.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("spare", ["available", "busy", "gas", "escort", "across_map"])
+async def test_failed_spire_builder_is_not_sent_along_the_same_blocked_path(bot, spare):
+    from sc2.data import ActionResult
+
+    pressure = guarded_zerg_base(bot)
+    recovery = pressure.recovery
+    home = bot.townhalls.first
+    home.type_id = Unit.LAIR
+    bot.time, bot.minerals, bot.vespene = 392.68, 240, 212
+    recovery.spire_retry_until = 419.32
+    failed = bot.workers.first
+    other = piece(661, Unit.DRONE, 65 if spare == "across_map" else 6)
+    bot.workers.append(other)
+    bot.unit_tags_received_action = bot.workers.tags - {failed.tag, other.tag}
+    if spare == "busy":
+        bot.unit_tags_received_action.add(other.tag)
+    if spare == "escort":
+        bot.supply_workers = 20
+        pressure.escorts.add(other.tag)
+    if spare == "gas":
+        other.is_idle = False
+        other.is_gathering = True
+        other.order_target = bot.structures(Unit.EXTRACTOR).first.tag
+
+    recovery.spire_builder = (387.32, failed.tag)
+    bot.build_reservations = {Unit.SPIRE: 387.32}
+    bot.state.action_errors = [
+        SimpleNamespace(
+            ability_id=AbilityId.ZERGBUILD_SPIRE.value,
+            unit_tag=failed.tag,
+            result=ActionResult.CouldntReachTarget.value,
+        )
+    ]
+    await pressure.on_step()
+    if spare == "available":
+        assert bot.build.await_args.args == (Unit.SPIRE,)
+        assert bot.build.await_args.kwargs.get("build_worker") is other
+    else:
+        bot.build.assert_not_awaited()
+        assert bot.larva.first.train.called

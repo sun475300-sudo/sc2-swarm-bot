@@ -185,12 +185,12 @@ class PressureRecovery:
     def _release_unreachable_spire(self):
         b = self.bot
         if self.spire_builder is None:
-            return
+            return None
         issued_at, worker = self.spire_builder
         self.spire_builder = None
         reservations = getattr(b, "build_reservations", {})
         if reservations.get(Unit.SPIRE) != issued_at:
-            return
+            return None
         for error in getattr(b.state, "action_errors", ()):
             if (
                 error.unit_tag == worker
@@ -198,20 +198,34 @@ class PressureRecovery:
                 and error.result == ActionResult.CouldntReachTarget.value
             ):
                 del reservations[Unit.SPIRE]
-                return
+                return worker
+        return None
 
-    async def _order_spire(self, home, wait):
+    def _replacement_builder(self, home, near, excluded):
+        workers = (w for w in self._miners(excluded) if w.distance_to(home) < 13)
+        return min(workers, key=near.distance_to, default=None)
+
+    async def _order_spire(self, home, wait, escorts):
         b = self.bot
         near = home.position.towards(b.game_info.map_center, 5)
+        builder = None
         retry = b.time < self.spire_retry_until
         if retry:
             # 실제 경로 실패만 예약을 풀고, 이동 경로 옆을 한 번 더 확인한다.
-            self._release_unreachable_spire()
+            blocked = self._release_unreachable_spire()
             x, y = near - home.position
             near = home.position.offset((y, -x))
             self.spire_retry_until = 0
+            if blocked is not None:
+                builder = self._replacement_builder(home, near, escorts | {blocked})
+                if builder is None:
+                    return False
         ordered = await b.build(
-            Unit.SPIRE, near=near, random_alternative=False, placement_step=1
+            Unit.SPIRE,
+            near=near,
+            build_worker=builder,
+            random_alternative=False,
+            placement_step=1,
         )
         if ordered:
             if not retry:
@@ -227,7 +241,7 @@ class PressureRecovery:
             self.first_muta = FirstMutalisk(b.time + 4 * wait)
         return ordered
 
-    async def air_transition(self, home, protected, wait):
+    async def air_transition(self, home, protected, wait, escorts):
         """저그전의 첫 수비대가 갖춰지면 바퀴에 쓰던 가스로 대공 기술을 준비한다."""
         b = self.bot
         self.reserve_gas = False
@@ -245,7 +259,7 @@ class PressureRecovery:
         )
         if ready and b.can_afford(Unit.SPIRE):
             self._reset_budget()
-            return await self._order_spire(home, wait)
+            return await self._order_spire(home, wait, escorts)
         if not ready and not morphing:
             if not home.is_idle or home.tag in b.unit_tags_received_action:
                 self._reset_budget()

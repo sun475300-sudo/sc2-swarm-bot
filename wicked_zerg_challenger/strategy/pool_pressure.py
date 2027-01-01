@@ -104,7 +104,7 @@ class PoolPressure:
             if await self.recovery.prepare(home, self.escorts):
                 return
             if b.enemy_race == Race.Zerg and await self.recovery.air_transition(
-                home, self._safe_recovery_budget(home), self.MAX_WAIT
+                home, self._safe_recovery_budget(home), self.MAX_WAIT, self.escorts
             ):
                 return
             if b.enemy_race == Race.Terran and b.townhalls.amount == 1:
