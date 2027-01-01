@@ -19,6 +19,7 @@ class PoolPressure:
     RECOVERY_AT = 180
     WAVE_SIZE = 6
     MARINE_WAVE = 4
+    HOME_GUARDS = 4
     ZERG_ROACH_WAVE = 12
     ZERG_RALLY_TIMEOUT = 224
     MAX_WAIT = 32
@@ -35,6 +36,7 @@ class PoolPressure:
         self.deployed = set()
         self.reserve_since = None
         self.base_health = {}
+        self.natural_since = None
         self.escort_health = {}
         self.defend_until = {}
         self.marine_until = 0
@@ -95,6 +97,11 @@ class PoolPressure:
         if pool_ready and self.recovery.active:
             if await self.recovery.prepare(home, self.escorts):
                 return
+            if b.enemy_race == Race.Terran and b.townhalls.amount == 1:
+                if not await self._reserve_natural(home):
+                    self._train_larvae(pool_ready)
+                return
+        self.natural_since = None
         self._train_larvae(pool_ready)
         if not pool_ready and b.enemy_race in {Race.Protoss, Race.Terran, Race.Zerg}:
             return
@@ -105,6 +112,64 @@ class PoolPressure:
         ):
             await b.expand_now()
 
+    def _can_save_for_natural(self, home):
+        b = self.bot
+        # 추출장 안의 일벌레도 보급량에 포함된다. 살아 있는 호위만 제외한다.
+        home_workers = b.supply_workers - len(b.workers.tags & self.escorts)
+        if (
+            not home.is_ready
+            or b.already_pending(Unit.HATCHERY)
+            or home_workers < self.recovery.WORKER_TARGET
+        ):
+            return False
+        guards = sum(
+            r.tag not in self.deployed and r.distance_to(home) < 15
+            for r in b.units(Unit.ROACH).ready
+        )
+        return guards >= self.HOME_GUARDS and self._safe_to_invest(home)
+
+    def _safe_to_invest(self, base):
+        b = self.bot
+        if base.health < self.base_health.get(base.tag, base.health):
+            return False
+        return b.time >= self.defend_until.get(base.tag, 0) and not any(
+            e.is_visible and e.can_attack_ground and e.distance_to(base) < 18
+            for e in b.enemy_units
+        )
+
+    def _natural_miners(self):
+        b = self.bot
+        if b.enemy_race != Race.Terran or b.townhalls.ready.amount < 2:
+            return 0
+        if b.units(Unit.ROACH).ready.amount < self.HOME_GUARDS:
+            return 0
+        if not all(self._safe_to_invest(base) for base in b.townhalls):
+            return 0
+        natural = b.townhalls.ready[1]
+        return sum(patch.distance_to(natural) < 10 for patch in b.mineral_field)
+
+    async def _reserve_natural(self, home):
+        b = self.bot
+        if not self._can_save_for_natural(home):
+            self.natural_since = None
+            return False
+        # 광물을 모으던 중 같은 바퀴들이 증원으로 출발하면 다음 프레임에 저축이 끊긴다.
+        if not b.can_afford(Unit.HATCHERY):
+            if self.natural_since is None:
+                self.natural_since = b.time
+            return b.time - self.natural_since < self.MAX_WAIT
+        self.natural_since = None
+        site = await b.get_next_expansion()
+        if not site:
+            return False
+        return await b.build(
+            Unit.HATCHERY,
+            near=site,
+            max_distance=10,
+            placement_step=1,
+            random_alternative=False,
+        )
+
     def _worker_target(self) -> int:
         b = self.bot
         if self.escorts:
@@ -112,7 +177,7 @@ class PoolPressure:
             self.escorts.difference_update(fallen)
             self.unreplaced_escorts += len(fallen)
         if self.recovery.active:
-            return self.recovery.WORKER_TARGET
+            return self.recovery.WORKER_TARGET + self._natural_miners()
         if b.time < self.ESCORT_REBUILD_AT:
             return self.WORKER_TARGET - self.unreplaced_escorts
         if b.enemy_race != Race.Zerg or not self.unreplaced_escorts:
@@ -147,7 +212,11 @@ class PoolPressure:
             if larva.tag in b.unit_tags_received_action or not larva.is_ready:
                 continue
             can_guard = warren and supply >= 2 and b.vespene >= 25
-            urgent = can_guard and workers >= self.WORKER_TARGET and guards < 4
+            urgent = (
+                can_guard
+                and workers >= self.WORKER_TARGET
+                and guards < self.HOME_GUARDS
+            )
             if workers < worker_target and supply >= 1 and not urgent:
                 if self._train(larva, Unit.DRONE):
                     workers += 1
@@ -293,6 +362,11 @@ class PoolPressure:
                 ling.attack(threat.position)
             return
 
+        if (
+            self.natural_since is not None
+            and b.time - self.natural_since < self.MAX_WAIT
+        ):
+            return
         if self.reserve_since is None:
             self.reserve_since = b.time
         if self.spawn_cleared or self._wave_ready(waiting):

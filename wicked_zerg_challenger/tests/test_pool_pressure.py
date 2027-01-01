@@ -1343,3 +1343,230 @@ async def test_recent_roach_pair_is_still_dangerous_after_one_dies(bot, age, rec
 
     assert pressure.recovery.active is recover
     assert bot.build.await_count == int(recover)
+
+
+def saturated_home(bot):
+    pressure = recovery_army(bot)
+    bot.time = 420
+    bot.workers.extend(piece(i, Unit.DRONE) for i in range(120, 127))
+    bot.supply_workers = 19
+    bot.townhalls.first.is_idle = False
+    bot.structures.append(piece(503, Unit.EXTRACTOR))
+    bot.structures[-1].assigned_harvesters = 3
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(90, 94))
+    bot.get_next_expansion = AsyncMock(return_value=bot.expansion_locations_list[0])
+    bot.can_afford.side_effect = (
+        lambda kind: kind != Unit.HATCHERY or bot.minerals >= 300
+    )
+    return pressure
+
+
+@pytest.mark.asyncio
+async def test_recovered_terran_reserves_first_expansion_before_spending_on_larvae(bot):
+    pressure = saturated_home(bot)
+    bot.minerals = 215
+    await pressure.on_step()
+    assert not any(larva.train.called for larva in bot.larva)
+    bot.build.assert_not_awaited()
+    bot.time += 7
+    bot.minerals = 300
+    await pressure.on_step()
+    bot.build.assert_awaited_once_with(
+        Unit.HATCHERY,
+        near=bot.expansion_locations_list[0],
+        max_distance=10,
+        placement_step=1,
+        random_alternative=False,
+    )
+    bot.expand_now.assert_not_awaited()
+    assert not any(larva.train.called for larva in bot.larva)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "situation",
+    [
+        "other_race",
+        "scout_damage",
+        "approaching",
+        "flying_attack",
+        "already_ordered",
+        "second_base",
+        "worker_shortage",
+        "not_enough_guards",
+        "guards_at_front",
+        "still_building",
+        "no_site",
+        "order_rejected",
+    ],
+)
+async def test_expansion_saving_yields_to_defense_or_unready_home(bot, situation):
+    pressure = saturated_home(bot)
+    bot.minerals = 300
+    if situation == "other_race":
+        bot.enemy_race = Race.Protoss
+    elif situation == "scout_damage":
+        pressure.base_health[bot.townhalls.first.tag] = 1500
+        bot.townhalls.first.health = 1480
+    elif situation in ("approaching", "flying_attack"):
+        enemy = ground_enemy(bot)
+        enemy.is_flying = situation == "flying_attack"
+    elif situation == "already_ordered":
+        bot.already_pending.side_effect = lambda kind: int(kind == Unit.HATCHERY)
+    elif situation == "second_base":
+        bot.townhalls.append(piece(24, Unit.HATCHERY))
+    elif situation == "worker_shortage":
+        bot.supply_workers -= 1
+    elif situation == "not_enough_guards":
+        bot.units.pop()
+    elif situation == "guards_at_front":
+        pressure.deployed.update(bot.units(Unit.ROACH).tags)
+    elif situation == "still_building":
+        bot.units[-1].is_ready = False
+    elif situation == "no_site":
+        bot.get_next_expansion.return_value = None
+    else:
+        bot.build.return_value = False
+    await pressure.on_step()
+    assert any(larva.train.called for larva in bot.larva)
+    if situation == "order_rejected":
+        bot.build.assert_awaited_once()
+    else:
+        bot.build.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sighting", ["scout", "hidden", "distant"])
+async def test_non_threatening_sightings_allow_the_first_recovery_expansion(
+    bot, sighting
+):
+    pressure = saturated_home(bot)
+    enemy = ground_enemy(bot)
+    enemy.is_visible = sighting != "hidden"
+    enemy.can_attack_ground = sighting != "scout"
+    if sighting == "distant":
+        enemy.distance_to.side_effect = lambda target: 95
+        enemy.target_in_range.return_value = False
+        enemy.target_in_range.side_effect = None
+    bot.minerals = 300
+    await pressure.on_step()
+    bot.build.assert_awaited_once()
+    assert bot.build.await_args.args == (Unit.HATCHERY,)
+
+
+@pytest.mark.asyncio
+async def test_actual_attack_interrupts_reservation_and_sends_home_guards(bot):
+    pressure = saturated_home(bot)
+    await pressure.on_step()
+    assert not any(larva.train.called for larva in bot.larva)
+    enemy = ground_enemy(bot)
+    bot.time += 1
+    bot.townhalls.first.health -= 6
+    await pressure.on_step()
+    assert any(larva.train.called for larva in bot.larva)
+    bot.build.assert_not_awaited()
+    for roach in bot.units(Unit.ROACH):
+        roach.attack.assert_called_once_with(enemy.position)
+        assert roach.tag not in pressure.deployed
+
+
+@pytest.mark.asyncio
+async def test_a_full_wave_stays_until_the_first_expansion_order(bot):
+    pressure = saturated_home(bot)
+    bot.units.extend(piece(tag, Unit.ZERGLING) for tag in (94, 95))
+    army = bot.units({Unit.ROACH, Unit.ZERGLING})
+    await pressure.on_step()
+    assert not any(unit.attack.called for unit in army)
+    bot.time += 8
+    bot.minerals = 305
+    await pressure.on_step()
+    bot.build.assert_awaited_once()
+    assert pressure.deployed == army.tags
+
+
+@pytest.mark.asyncio
+async def test_an_interrupted_income_cannot_lock_the_army_or_larvae(bot):
+    pressure = saturated_home(bot)
+    bot.units.extend(piece(tag, Unit.ZERGLING) for tag in (94, 95))
+    await pressure.on_step()
+    bot.time += pressure.MAX_WAIT
+    await pressure.on_step()
+    assert any(larva.train.called for larva in bot.larva)
+    assert pressure.deployed == bot.units({Unit.ROACH, Unit.ZERGLING}).tags
+    bot.build.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("escort", [False, True])
+async def test_worker_supply_includes_gas_miners_but_not_deployed_escorts(bot, escort):
+    pressure = saturated_home(bot)
+    bot.workers.pop()
+    assert bot.supply_workers == 19 and bot.workers.amount == 18
+    if escort:
+        pressure.escorts.add(bot.workers.first.tag)
+    bot.minerals = 300
+    await pressure.on_step()
+    if escort:
+        bot.build.assert_not_awaited()
+        assert any(larva.train.called for larva in bot.larva)
+    else:
+        bot.build.assert_awaited_once()
+        assert bot.build.await_args.args == (Unit.HATCHERY,)
+
+
+@pytest.mark.parametrize(
+    "block",
+    ["none", "building", "damage", "attack", "other_race", "mined_out", "no_guards"],
+)
+def test_only_a_working_safe_natural_gets_an_extra_miner_per_patch(bot, block):
+    pressure = saturated_home(bot)
+    natural = piece(25, Unit.HATCHERY, 34)
+    bot.townhalls.append(natural)
+    bot.mineral_field.extend(piece(i, Unit.MINERALFIELD, 39) for i in range(200, 208))
+    bot.mineral_field.append(piece(208, Unit.MINERALFIELD, 5))
+    if block == "building":
+        natural.is_ready = False
+    elif block == "damage":
+        pressure.base_health[natural.tag] = natural.health
+        natural.health -= 10
+    elif block == "attack":
+        enemy = ground_enemy(bot)
+        enemy.distance_to.side_effect = lambda base: 3 if base == natural else 32
+    elif block == "other_race":
+        bot.enemy_race = Race.Zerg
+    elif block == "mined_out":
+        bot.mineral_field = Units([bot.mineral_field[-1]], bot)
+    elif block == "no_guards":
+        bot.units.pop()
+    assert pressure._worker_target() == (27 if block == "none" else 19)
+    pressure._train_larvae(True)
+    bot.larva.first.train.assert_called_once_with(
+        Unit.DRONE if block == "none" else Unit.ROACH
+    )
+
+
+def test_natural_saturation_counts_workers_already_in_production(bot):
+    pressure = saturated_home(bot)
+    bot.townhalls.append(piece(24, Unit.HATCHERY, 34))
+    bot.mineral_field.extend(piece(i, Unit.MINERALFIELD, 39) for i in range(200, 202))
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.DRONE)
+    pressure._train_larvae(True)
+    bot.larva.first.train.assert_called_once_with(Unit.DRONE)
+    bot.larva[1].train.assert_called_once_with(Unit.ROACH)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["incoming", "rejected", "no_location"])
+async def test_surplus_minerals_do_not_bypass_the_first_recovery_order(bot, scenario):
+    pressure = saturated_home(bot)
+    bot.minerals = 450
+    if scenario == "incoming":
+        ground_enemy(bot)
+    elif scenario == "rejected":
+        bot.build.return_value = False
+    else:
+        bot.get_next_expansion.return_value = None
+    await pressure.on_step()
+    assert any(larva.train.called for larva in bot.larva)
+    bot.expand_now.assert_not_awaited()
+    assert bot.build.await_count == int(scenario == "rejected")
