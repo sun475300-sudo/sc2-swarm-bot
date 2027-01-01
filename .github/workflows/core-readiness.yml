@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: pip
@@ -111,4 +111,18 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'docs: refresh verified bot readiness [skip ci]'
-          git push origin HEAD:refs/heads/main
+          if ! result=$(LC_ALL=C git push --porcelain origin HEAD:refs/heads/main); then
+            echo "$result"
+            case "$result" in
+              *"[rejected] (fetch first)"*|*"[rejected] (non-fast-forward)"*) ;;
+              *) exit 1 ;;
+            esac
+            # A concurrent merge can land after checkout and before the push.
+            git fetch --no-tags origin main
+            latest=$(git rev-parse FETCH_HEAD)
+            if [ "$latest" != "$TESTED_SHA" ] && git merge-base --is-ancestor "$TESTED_SHA" "$latest"; then
+              echo 'main advanced during publication; leave newer documentation untouched.'
+              exit 0
+            fi
+            exit 1
+          fi
