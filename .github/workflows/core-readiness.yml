@@ -56,20 +56,20 @@ jobs:
       - name: Build competition upload package
         run: python create_arena_package.py --output-dir "$RUNNER_TEMP/arena" --name WickedZergBotPro_Arena.zip --no-open
       - name: Retain competition upload package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: arena-bot-package
           path: ${{ runner.temp }}/arena/WickedZergBotPro_Arena.zip
           if-no-files-found: error
       - name: Retain test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: core-test-evidence
           path: ${{ runner.temp }}/readiness/tests.xml
           if-no-files-found: warn
       - name: Retain generated documentation
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: core-readiness-docs
           path: |
