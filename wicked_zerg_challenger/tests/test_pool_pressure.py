@@ -1971,3 +1971,178 @@ def test_terran_interception_only_redirects_available_melee_units_in_contact(bot
             unit.attack.assert_not_called()
         else:
             unit.attack.assert_called_once_with(pressure.spawn)
+
+
+def test_terran_opening_keeps_a_retreating_marine_on_the_approach_to_spawn(bot):
+    pressure, drone, ling = terran_entry(bot)
+    marine = frontline(bot, x=96)
+    pressure._advance()
+    ling.attack.assert_called_once_with(marine)
+    ling.attack.reset_mock()
+    drone.is_attacking = True
+    drone.order_target = marine.tag
+    ling.is_attacking = True
+    ling.order_target = marine.tag
+    bot.enemy_units.clear()
+    moving = frontline(bot, x=99)
+    moving.tag = marine.tag
+    bot.time += 0.54
+    pressure._advance()
+    ling.attack.assert_not_called()
+    drone.attack.assert_called_once_with(marine)
+
+
+def test_confirmed_kill_finishes_the_melee_order_before_resuming(bot):
+    pressure, drone, ling = terran_entry(bot)
+    marine = frontline(bot)
+    pressure._advance()
+    bot.state.dead_units = {marine.tag}
+    bot.enemy_units.clear()
+    for unit in (drone, ling):
+        unit.is_attacking = True
+        unit.order_target = marine.tag
+        unit.attack.reset_mock()
+    bot.time += 0.54
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_not_called()
+        unit.is_attacking = False
+        unit.order_target = None
+    bot.time += 0.54
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.asyncio
+async def test_nearly_funded_spire_precedes_the_gas_starvation_deadline(bot):
+    pressure = guarded_zerg_base(bot)
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(94, 98))
+    pressure.reserve_since = 159.64
+    bot.time = 384.1
+    bot.minerals = 320
+    bot.vespene = 192
+    await pressure.on_step()
+    assert not pressure.deployed
+    assert not any(u.attack.called for u in bot.units(Unit.ROACH))
+    bot.time += 3
+    bot.vespene = 201
+    await pressure.on_step()
+    assert bot.build.await_args.args == (Unit.SPIRE,)
+    assert pressure.deployed == bot.units(Unit.ROACH).tags
+
+
+@pytest.mark.asyncio
+async def test_last_seconds_of_spire_saving_do_not_prevent_defense(bot):
+    pressure = guarded_zerg_base(bot)
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.vespene = 192
+    pressure.reserve_since = 180
+    await pressure.on_step()
+    assert not pressure.deployed
+    enemy = ground_enemy(bot)
+    bot.townhalls.first.health -= 10
+    bot.time += 0.54
+    await pressure.on_step()
+    for unit in bot.units(Unit.ROACH):
+        unit.attack.assert_called_once_with(enemy.position)
+    bot.build.assert_not_awaited()
+    bot.larva.first.train.assert_called_once_with(Unit.ROACH)
+
+
+async def start_recovery_spire(bot):
+    pressure = guarded_zerg_base(bot)
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.minerals = 220
+    bot.vespene = 200
+    await pressure.on_step()
+    assert bot.build.await_args.args == (Unit.SPIRE,)
+    bot.structures.append(piece(506, Unit.SPIRE))
+    bot.can_afford.side_effect = None
+    return pressure
+
+
+@pytest.mark.asyncio
+async def test_protect_first_mutalisk_gas_and_order_one_after_the_spire(bot):
+    pressure = await start_recovery_spire(bot)
+    bot.time += 30
+    bot.vespene = 80
+    bot.structures[-1].is_ready = False
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+    for larva in bot.larva:
+        larva.train.reset_mock()
+    bot.structures[-1].is_ready = True
+    bot.time += 42
+    bot.vespene = 105
+    bot.minerals = 105
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.MUTALISK)
+    assert sum(larva.train.called for larva in bot.larva) == 1
+    bot.larva.first.train.reset_mock()
+    bot.time += 0.54
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.ROACH)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("block", ["pending", "existing", "attack", "supply", "rejected"])
+async def test_first_air_unit_yields_to_real_orders_and_base_defense(bot, block):
+    pressure = await start_recovery_spire(bot)
+    bot.time += 73
+    bot.vespene = 110
+    if block == "pending":
+        bot.already_pending.side_effect = lambda kind: int(kind == Unit.MUTALISK)
+    elif block == "existing":
+        bot.units.append(piece(603, Unit.MUTALISK))
+    elif block == "attack":
+        ground_enemy(bot)
+        bot.townhalls.first.health -= 10
+    elif block == "supply":
+        bot.supply_left = 0
+    else:
+        bot.larva.first.train.side_effect = lambda kind: kind != Unit.MUTALISK
+    await pressure.on_step()
+    if block == "rejected":
+        assert bot.larva.first.train.call_args_list[0].args == (Unit.MUTALISK,)
+    bot.larva.first.train.assert_called_with(
+        Unit.OVERLORD if block == "supply" else Unit.ROACH
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode", ["serve", "expired", "under_attack", "building", "pending", "urgent"]
+)
+async def test_air_order_survives_handoff_without_bypassing_a_defense_order(bot, mode):
+    from production_controller import ProductionController
+
+    pressure = await start_recovery_spire(bot)
+    bot.time = 540
+    bot.vespene = 125
+    bot.calculate_supply_cost = Mock(return_value=2)
+    board = Mock(production_queue={0: []})
+    controller = ProductionController(bot, board)
+    controller._process_production_queue = AsyncMock()
+    controller.produce_overlords = AsyncMock()
+    bot.production_controller = controller
+    if mode == "expired":
+        bot.time += 120
+    elif mode == "under_attack":
+        ground_enemy(bot)
+    elif mode == "building":
+        bot.structures[-1].is_ready = False
+    elif mode == "pending":
+        bot.already_pending.side_effect = lambda kind: int(kind == Unit.MUTALISK)
+    elif mode == "urgent":
+        board.production_queue[0].append((Unit.QUEEN, 1, "defense"))
+    assert not await pressure.on_step()
+    await controller.execute(1001)
+    controller._process_production_queue.assert_awaited_once()
+    if mode == "serve":
+        assert controller._free_supply == bot.supply_left - 2
+        await controller.execute(1002)
+        bot.larva.first.train.assert_called_once_with(Unit.MUTALISK)
+    else:
+        assert not any(larva.train.called for larva in bot.larva)

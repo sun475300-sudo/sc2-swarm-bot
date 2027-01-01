@@ -57,6 +57,7 @@ class ProductionController:
         self.production_failures: int = 0
         self.max_produced_per_frame = 0  # 프레임당 최대 생산 기록
         self._used_producers = set()
+        self.first_muta = None
         self._overlords_ordered = 0
         self._reserved_supply = 0
 
@@ -118,6 +119,11 @@ class ProductionController:
                 )
             if opening.active:
                 return
+
+        if self.first_muta is not None:
+            self.first_muta.handoff(self)
+            if self.bot.time >= self.first_muta.deadline:
+                self.first_muta = None
 
         # 2. 생산 요청 처리
         await self._process_production_queue()

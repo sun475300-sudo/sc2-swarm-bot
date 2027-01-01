@@ -3,7 +3,12 @@
 from sc2.data import Race
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 
-from local_training.production.air_tech import lair_ready, spire_started, start_lair
+from local_training.production.air_tech import (
+    FirstMutalisk,
+    lair_ready,
+    spire_started,
+    start_lair,
+)
 from local_training.production.expansion_manager import can_start_extractor
 
 
@@ -15,6 +20,7 @@ class PressureRecovery:
     def __init__(self, bot):
         self.bot = bot
         self.active = False
+        self.first_muta = None
         self._reset_budget()
         self.ling_swarm = False
         self.contact_losses = 0
@@ -168,9 +174,11 @@ class PressureRecovery:
         """저그전의 첫 수비대가 갖춰지면 바퀴에 쓰던 가스로 대공 기술을 준비한다."""
         b = self.bot
         self.reserve_gas = False
-        if not protected or spire_started(b):
+        if not protected:
             self._reset_budget()
             return False
+        if spire_started(b):
+            return self._use_spire(wait)
 
         ready = lair_ready(b)
         morphing = (
@@ -180,12 +188,15 @@ class PressureRecovery:
         )
         if ready and b.can_afford(Unit.SPIRE):
             self._reset_budget()
-            return await b.build(
+            ordered = await b.build(
                 Unit.SPIRE,
                 near=home.position.towards(b.game_info.map_center, 5),
                 random_alternative=False,
                 placement_step=1,
             )
+            if ordered:
+                self.first_muta = FirstMutalisk(b.time + 4 * wait)
+            return ordered
         if not ready and not morphing:
             if not home.is_idle or home.tag in b.unit_tags_received_action:
                 self._reset_budget()
@@ -196,6 +207,26 @@ class PressureRecovery:
 
         goal = 200 if ready or morphing else 100
         return self._save_for_tech(goal, wait, morphing and not ready)
+
+    def _use_spire(self, wait):
+        b = self.bot
+        order = self.first_muta
+        if order is None or not order.needed(b):
+            self._reset_budget()
+            return False
+        if order.ready(b):
+            self._reset_budget()
+            for larva in b.larva.ready:
+                if larva.tag not in b.unit_tags_received_action:
+                    if larva.train(Unit.MUTALISK) is not False:
+                        self.first_muta = None
+                        return True
+                    break
+            return False
+        if not b.structures(Unit.SPIRE).ready:
+            self.reserve_gas = b.vespene < 125
+            return False
+        return self._save_for_tech(100, wait, False)
 
     def _reset_budget(self):
         self.minerals_since = None

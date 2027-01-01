@@ -31,3 +31,39 @@ def start_lair(bot) -> bool:
         if hatch.tag not in bot.unit_tags_received_action:
             return hatch(morph, subtract_cost=True) is True
     return False
+
+
+class FirstMutalisk:
+    """둥지탑을 지은 오프닝의 첫 생산 한 건만 일반 생산 관리자에게 넘긴다."""
+
+    def __init__(self, deadline):
+        self.deadline = deadline
+
+    def needed(self, bot):
+        if bot.time >= self.deadline:
+            return False
+        if bot.units(Unit.MUTALISK) or bot.already_pending(Unit.MUTALISK):
+            self.deadline = 0
+            return False
+        return bot.supply_workers >= 12 and bot.supply_left >= 2
+
+    def ready(self, bot):
+        return (
+            self.needed(bot)
+            and bot.structures(Unit.SPIRE).ready.exists
+            and bot.can_afford(Unit.MUTALISK)
+        )
+
+    def handoff(self, controller):
+        b = controller.bot
+        if not self.ready(b) or controller.blackboard.production_queue[0]:
+            return
+        if any(
+            e.is_visible
+            and e.can_attack_ground
+            and any(e.distance_to(base) < 18 for base in b.townhalls)
+            for e in b.enemy_units
+        ):
+            return
+        if controller.train_available(Unit.MUTALISK):
+            self.deadline = 0

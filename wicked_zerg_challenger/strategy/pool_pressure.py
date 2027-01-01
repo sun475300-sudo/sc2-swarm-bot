@@ -54,6 +54,9 @@ class PoolPressure:
         """오프닝 중에는 생산과 진군을 함께 관리하고 이후 기존 관리자에게 넘긴다."""
         b = self.bot
         if not b.townhalls or b.time >= self.END_TIME:
+            controller = getattr(b, "production_controller", None)
+            if controller is not None and b.townhalls:
+                controller.first_muta = self.recovery.first_muta
             return False
         if self.attacking and not self.spawn_cleared and not self.recovery.active:
             self.recovery.observe(self.RECOVERY_AT, self.WAVE_SIZE, self.MAX_WAIT)
@@ -379,6 +382,13 @@ class PoolPressure:
             and b.time - self.natural_since < self.MAX_WAIT
         ):
             return
+        if (
+            not self.spawn_cleared
+            and self.recovery.minerals_since is not None
+            and self.recovery.reserve_gas
+            and b.time - self.recovery.minerals_since < self.MAX_WAIT
+        ):
+            return
         if self.reserve_since is None:
             self.reserve_since = b.time
         if self.spawn_cleared or self._wave_ready(waiting):
@@ -484,6 +494,16 @@ class PoolPressure:
             self.intercepts[unit.tag] = target.tag
             return True
         if previous is not None and unit.order_target == previous:
+            if previous in getattr(self.bot.state, "dead_units", ()):
+                return True
+            # 해병이 잠시 멀어져도 진군 목표까지 가는 길에 있으면 추격을 끊지 않는다.
+            if (
+                target
+                and target.tag == previous
+                and unit.distance_to(target) <= unit.distance_to(goal) < 12
+            ):
+                self.intercepts[unit.tag] = previous
+                return True
             return unit.attack(goal) is not False
         return False
 
