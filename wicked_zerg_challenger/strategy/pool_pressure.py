@@ -541,6 +541,7 @@ class PoolPressure:
         self.gateway.observe(
             b,
             self.spawn,
+            army,
             b.enemy_race == Race.Protoss
             and not self.recovery.active
             and not self.spawn_cleared,

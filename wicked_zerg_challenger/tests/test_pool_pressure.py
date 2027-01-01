@@ -2640,3 +2640,101 @@ def test_gateway_scout_does_not_keep_moving_when_the_attack_ends(bot, stop):
     bot.enemy_structures = buildings
     pressure._advance()
     ling.attack.assert_called_once_with(pressure.spawn)
+
+
+def gateway_wave(bot):
+    pressure, drone, ling, gate, pylon = gateway_entry(bot)
+    group = [piece(tag, Unit.ZERGLING, 82) for tag in range(181, 186)]
+    bot.units.extend(group)
+    pressure.deployed.update(u.tag for u in group)
+    return pressure, drone, ling, pylon
+
+
+def test_escorts_make_room_for_lings_hitting_a_forward_pylon(bot):
+    pressure, drone, ling, pylon = gateway_wave(bot)
+    zealot = frontline(bot, Unit.ZEALOT, 96)
+    pressure._advance()
+    drone.attack.assert_called_once_with(zealot)
+    ling.attack.assert_called_once_with(pylon)
+    drone.is_attacking = ling.is_attacking = True
+    drone.order_target, ling.order_target = zealot.tag, pylon.tag
+    pressure._advance()
+    assert drone.attack.call_count == ling.attack.call_count == 1
+
+
+@pytest.mark.parametrize("scenario", ["hidden", "far", "air", "worker"])
+def test_screening_drone_uses_attack_move_without_a_close_guard(bot, scenario):
+    pressure, drone, ling, pylon = gateway_wave(bot)
+    guard = frontline(bot, Unit.ZEALOT, 93 if scenario == "far" else 96)
+    if scenario == "hidden":
+        guard.is_visible = False
+    elif scenario == "air":
+        guard.is_flying = True
+    elif scenario == "worker":
+        guard.type_id = Unit.PROBE
+    pressure._advance()
+    drone.attack.assert_called_once_with(pressure.spawn)
+    ling.attack.assert_called_once_with(pylon)
+
+
+@pytest.mark.parametrize("scenario", ["rear", "no_wave", "outside", "busy"])
+def test_escort_screen_depends_on_an_approaching_wave_and_exposed_power(bot, scenario):
+    pressure, drone, ling, pylon = gateway_wave(bot)
+    frontline(bot, Unit.ZEALOT, 96)
+    if scenario == "rear":
+        bot.enemy_structures.remove(pylon)
+        pylon = piece(192, Unit.PYLON, 99)
+        pylon.is_visible = True
+        bot.enemy_structures.append(pylon)
+    elif scenario == "no_wave":
+        bot.units.clear()
+        bot.units.append(ling)
+    elif scenario == "outside":
+        bot.workers.remove(drone)
+        drone = piece(193, Unit.DRONE, 77)
+        pressure.escorts.add(drone.tag)
+        bot.workers.append(drone)
+    else:
+        bot.unit_tags_received_action.add(drone.tag)
+    pressure._advance()
+    if scenario == "busy":
+        drone.attack.assert_not_called()
+    else:
+        drone.attack.assert_called_once_with(pylon)
+    ling.attack.assert_called_once_with(pylon)
+
+
+@pytest.mark.parametrize("change", ["hidden", "retreat", "duplicate"])
+def test_pylon_escort_releases_a_guard_without_chasing_it_out_of_reach(bot, change):
+    pressure, drone, ling, pylon = gateway_wave(bot)
+    guard = frontline(bot, Unit.ADEPT, 96)
+    pressure._advance()
+    drone.attack.assert_called_once_with(guard)
+    ling.attack.assert_called_once_with(pylon)
+    drone.is_attacking = True
+    drone.order_target = guard.tag
+    drone.attack.reset_mock()
+    guard.is_visible = False
+    if change == "retreat":
+        moving = frontline(bot, Unit.ADEPT, 91)
+        moving.tag = guard.tag
+    elif change == "duplicate":
+        drone.order_target = pressure.spawn
+    pressure._advance()
+    if change == "duplicate":
+        drone.attack.assert_not_called()
+    else:
+        drone.attack.assert_called_once_with(pressure.spawn)
+
+
+def test_escort_rejoins_pylon_attack_when_the_ling_wave_is_lost(bot):
+    pressure, drone, ling, pylon = gateway_wave(bot)
+    pressure._advance()
+    drone.attack.assert_called_once_with(pressure.spawn)
+    drone.is_attacking = True
+    drone.order_target = pressure.spawn
+    drone.attack.reset_mock()
+    bot.units.clear()
+    bot.units.append(ling)
+    pressure._advance()
+    drone.attack.assert_called_once_with(pylon)

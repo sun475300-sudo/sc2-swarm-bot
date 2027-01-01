@@ -1,6 +1,7 @@
 """첫 저글링 부대가 관문에 전력을 공급하는 수정탑을 찾는다."""
 
 from sc2.ids.unit_typeid import UnitTypeId as Unit
+from sc2.position import Point2
 
 
 class GatewayPressure:
@@ -11,8 +12,9 @@ class GatewayPressure:
         self.tag = None
         self.target = None
         self.scouting = False
+        self.guards = None
 
-    def observe(self, bot, spawn, active):
+    def observe(self, bot, spawn, army, active):
         approaching = self.scouting
         self.target = None
         self.scouting = False
@@ -20,7 +22,9 @@ class GatewayPressure:
             return
 
         structures = [
-            s for s in bot.enemy_structures if s.is_visible and s.distance_to(spawn) < 20
+            s
+            for s in bot.enemy_structures
+            if s.is_visible and s.distance_to(spawn) < 20
         ]
         pylons = [s for s in structures if s.type_id == Unit.PYLON and s.is_ready]
         sources = [
@@ -31,6 +35,7 @@ class GatewayPressure:
         self.target = self._power_source(sources, pylons)
         if self.target is not None:
             self.tag = self.target.tag
+            self.guards = self._escort_targets(bot, spawn, army)
         elif self.tag is None:
             # 연결체가 먼저 보여도 관문 뒤의 전력원은 아직 시야 밖일 수 있다.
             known = any(s.type_id == Unit.NEXUS for s in structures)
@@ -46,12 +51,45 @@ class GatewayPressure:
             if len(power) == 1:
                 scores[power[0].tag] += 1
         if self.tag is not None:
-            return next((p for p in pylons if p.tag == self.tag and scores[p.tag]), None)
+            return next(
+                (p for p in pylons if p.tag == self.tag and scores[p.tag]), None
+            )
         return max(
             (p for p in pylons if scores[p.tag]),
             key=lambda p: scores[p.tag],
             default=None,
         )
+
+    def _escort_targets(self, bot, spawn, army):
+        # 입구 쪽 수정탑에 일벌레가 먼저 붙으면 뒤의 저글링이 공격하지 못한다.
+        home = bot.townhalls.first
+        if self.target.distance_to(home) + 3 > spawn.distance_to(home):
+            return None
+        nearby = sum(
+            u.type_id == Unit.ZERGLING and u.distance_to(self.target) < 24 for u in army
+        )
+        if nearby < 3:
+            return None
+        return [
+            e
+            for e in bot.enemy_units
+            if e.is_visible
+            and not e.is_flying
+            and e.type_id in {Unit.ZEALOT, Unit.ADEPT, Unit.STALKER}
+        ]
+
+    def _escort(self, worker, goal):
+        enemy = min(self.guards, key=worker.distance_to, default=None)
+        if enemy is not None and worker.distance_to(enemy) < 3:
+            return worker.order_target == enemy.tag or worker.attack(enemy) is not False
+        order = worker.order_target
+        if (
+            worker.is_attacking
+            and isinstance(order, Point2)
+            and order.distance_to(goal) < 2
+        ):
+            return True
+        return worker.attack(goal) is not False
 
     def direct(self, unit, spawn, goal):
         if self.tag is not None and self.target is None:
@@ -64,7 +102,15 @@ class GatewayPressure:
         if distance >= 38:
             return False
         if self.target is not None:
-            return unit.order_target == self.tag or unit.attack(self.target) is not False
+            if (
+                self.guards is not None
+                and unit.type_id == Unit.DRONE
+                and unit.distance_to(self.target) <= 12
+            ):
+                return self._escort(unit, goal)
+            return (
+                unit.order_target == self.tag or unit.attack(self.target) is not False
+            )
         if distance > 6:
             return unit.is_moving or unit.move(spawn) is not False
         return False
