@@ -2580,3 +2580,63 @@ def test_power_cut_ends_when_disabling_the_gateway_is_no_longer_possible(bot, ch
     pressure._advance()
     for unit in (drone, ling):
         unit.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.parametrize("visible_gate", [False, True])
+def test_approach_reveals_gateway_power_beyond_the_nexus(bot, visible_gate):
+    pressure, drone, ling, gate, pylon = gateway_entry(bot)
+    base = bot.enemy_structures(Unit.NEXUS).first
+    outer = piece(177, Unit.PYLON, 84)
+    outer.is_visible = True
+    bot.enemy_structures = Units([outer], bot)
+    bot.time = 118.93
+    ling.is_moving = False
+    pressure._advance()
+    ling.move.assert_called_once_with(pressure.spawn)
+    drone.attack.reset_mock()
+
+    bot.time = 119.46
+    bot.is_visible.return_value = True
+    bot.enemy_structures.append(base)
+    if visible_gate:
+        bot.enemy_structures.append(gate)
+    ling.is_moving = True
+    ling.order_target = pressure.spawn
+    pressure._advance()
+    ling.attack.assert_not_called()
+    ling.move.assert_called_once_with(pressure.spawn)
+    drone.attack.assert_called_once_with(pressure.spawn)
+
+    bot.time = 122.14
+    if not visible_gate:
+        bot.enemy_structures.append(gate)
+    bot.enemy_structures.append(pylon)
+    pressure._advance()
+    ling.attack.assert_called_once_with(pylon)
+
+
+@pytest.mark.parametrize("stop", ["backup", "timeout", "recovery", "cleared"])
+def test_gateway_scout_does_not_keep_moving_when_the_attack_ends(bot, stop):
+    pressure, _, ling, _, pylon = gateway_entry(bot)
+    buildings = bot.enemy_structures
+    bot.enemy_structures = Units([], bot)
+    ling.is_moving = False
+    pressure._advance()
+    ling.move.assert_called_once_with(pressure.spawn)
+    ling.is_moving = True
+    ling.order_target = pressure.spawn
+    if stop == "backup":
+        spare = piece(180, Unit.PYLON, 93)
+        spare.is_visible = True
+        buildings.append(spare)
+    else:
+        buildings.remove(pylon)
+        if stop == "timeout":
+            bot.time = 140
+        elif stop == "recovery":
+            pressure.recovery.active = True
+        else:
+            pressure.spawn_cleared = True
+    bot.enemy_structures = buildings
+    pressure._advance()
+    ling.attack.assert_called_once_with(pressure.spawn)
