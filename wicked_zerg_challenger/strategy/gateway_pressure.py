@@ -7,6 +7,7 @@ from sc2.position import Point2
 class GatewayPressure:
     END_TIME = 135
     FINISH_GRACE = 6
+    FOLLOW_UNTIL = 184
     POWER_RADIUS = 6.5
 
     def __init__(self):
@@ -14,6 +15,8 @@ class GatewayPressure:
         self.target = None
         self.scouting = False
         self.guards = None
+        self.breached = False
+        self.duels = {}
 
     def observe(self, bot, spawn, army, active):
         approaching = self.scouting
@@ -21,7 +24,16 @@ class GatewayPressure:
         finishing = bot.time > self.END_TIME
         self.target = None
         self.scouting = False
-        if not active or (finishing and not engaged):
+        self.guards = None
+        if not active:
+            return
+        if engaged and self.tag in getattr(bot.state, "dead_units", ()):
+            self.breached = True
+        if self.breached:
+            if bot.time <= self.FOLLOW_UNTIL:
+                self.guards = self._defenders(bot)
+            return
+        if finishing and not engaged:
             return
         if bot.time > self.END_TIME + self.FINISH_GRACE:
             return
@@ -89,6 +101,10 @@ class GatewayPressure:
         )
         if nearby < 3:
             return None
+        return self._defenders(bot)
+
+    @staticmethod
+    def _defenders(bot):
         return [
             e
             for e in bot.enemy_units
@@ -110,11 +126,24 @@ class GatewayPressure:
             return True
         return worker.attack(goal) is not False
 
+    def _follow_up(self, unit, spawn, goal):
+        previous = self.duels.pop(unit.tag, None)
+        if self.guards and unit.distance_to(spawn) < 28:
+            defender = min(self.guards, key=unit.distance_to)
+            if unit.distance_to(defender) < 6:
+                if unit.order_target != defender.tag and unit.attack(defender) is False:
+                    return False
+                self.duels[unit.tag] = defender.tag
+                return True
+        if unit.order_target == self.tag or (
+            previous is not None and unit.order_target == previous
+        ):
+            return unit.attack(goal) is not False
+        return False
+
     def direct(self, unit, spawn, goal):
         if self.tag is not None and self.target is None:
-            if unit.order_target == self.tag:
-                return unit.attack(goal) is not False
-            return False
+            return self._follow_up(unit, spawn, goal)
         if self.target is None and not self.scouting:
             return False
         distance = unit.distance_to(spawn)

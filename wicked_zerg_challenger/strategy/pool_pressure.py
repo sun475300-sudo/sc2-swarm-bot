@@ -215,9 +215,14 @@ class PoolPressure:
     def _supply_buffer(self, pool_ready):
         b = self.bot
         # 첫 호위가 교전할 때는 남는 두 칸을 저글링 증원에 먼저 쓴다.
+        gateway_attack = b.enemy_race == Race.Protoss and (
+            self.gateway.scouting
+            or self.gateway.target is not None
+            or self.gateway.breached
+        )
         if (
             pool_ready
-            and b.enemy_race == Race.Terran
+            and (b.enemy_race == Race.Terran or gateway_attack)
             and self.escort_sent
             and self.attacking
             and self.deployed

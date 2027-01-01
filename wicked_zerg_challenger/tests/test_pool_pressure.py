@@ -2796,7 +2796,7 @@ def test_approach_grace_is_limited_to_the_visible_command_center_fight(bot, chan
     assert worker.tag not in pressure.intercepts
 
 
-def terran_first_wave(bot, supply):
+def first_escort_wave(bot, supply):
     bot.time = 109.3
     bot.supply_left = supply
     bot.larva = Units(bot.larva[:1], bot)
@@ -2809,7 +2809,7 @@ def terran_first_wave(bot, supply):
 
 @pytest.mark.parametrize("left", [1, 2])
 def test_terran_reinforcements_use_open_slots_before_another_overlord(bot, left):
-    pressure = terran_first_wave(bot, left)
+    pressure = first_escort_wave(bot, left)
     bot.minerals = 75
     pressure._train_larvae(pool_ready=True)
     bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
@@ -2817,7 +2817,7 @@ def test_terran_reinforcements_use_open_slots_before_another_overlord(bot, left)
 
 def test_last_terran_slot_is_spent_once_and_then_supply_recovers(bot):
     larvae = bot.larva
-    pressure = terran_first_wave(bot, 1)
+    pressure = first_escort_wave(bot, 1)
     bot.larva = larvae
     pressure._train_larvae(pool_ready=True)
     larvae[0].train.assert_called_once_with(Unit.ZERGLING)
@@ -2842,7 +2842,7 @@ def test_last_terran_slot_is_spent_once_and_then_supply_recovers(bot):
     ],
 )
 def test_ordinary_supply_buffer_outside_the_first_terran_wave(bot, case):
-    pressure = terran_first_wave(bot, 2)
+    pressure = first_escort_wave(bot, 2)
     if case == "zerg":
         bot.enemy_race = Race.Zerg
     elif case == "protoss":
@@ -2944,3 +2944,110 @@ def test_pylon_finish_needs_the_same_exposed_target_and_melee_contact(bot, chang
     assert pressure.gateway.target is None
     assert not pressure.gateway.scouting
     assert all(call.args != (pylon,) for call in ling.attack.call_args_list)
+
+
+def after_pylon_falls(bot, kind=Unit.ZEALOT):
+    pressure, ling, _, pylon = finishing_attack(bot)
+    bot.enemy_structures.remove(pylon)
+    bot.state.dead_units = {pylon.tag}
+    enemy = piece(189, kind, x=92)
+    enemy.is_visible = True
+    bot.enemy_units.append(enemy)
+    return pressure, ling, enemy
+
+
+@pytest.mark.parametrize("kind", [Unit.ZEALOT, Unit.ADEPT, Unit.STALKER])
+def test_confirmed_pylon_loss_frees_lings_to_fight_nearby_defenders(bot, kind):
+    pressure, ling, enemy = after_pylon_falls(bot, kind)
+    pressure._advance()
+    ling.attack.assert_called_once_with(enemy)
+    ling.order_target = enemy.tag
+    bot.time = 154
+    bot.state.dead_units.clear()
+    pressure._advance()
+    ling.attack.assert_called_once_with(enemy)
+
+    enemy.is_visible = False
+    pressure._advance()
+    assert ling.attack.call_count == 2
+    assert ling.attack.call_args.args == (pressure.spawn,)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "unconfirmed",
+        "hidden",
+        "flyer",
+        "probe",
+        "far",
+        "away",
+        "late",
+        "recovery",
+        "cleared",
+        "busy",
+        "replacement",
+    ],
+)
+def test_lost_sight_or_unrelated_targets_do_not_turn_the_opening_into_a_chase(
+    bot, change
+):
+    pressure, ling, enemy = after_pylon_falls(bot)
+    if change == "unconfirmed":
+        bot.state.dead_units.clear()
+    elif change == "hidden":
+        enemy.is_visible = False
+    elif change == "flyer":
+        enemy.is_flying = True
+    elif change == "probe":
+        enemy.type_id = Unit.PROBE
+    elif change == "far":
+        enemy.position = Point2((95, 5))
+    elif change == "away":
+        ling.distance_to.side_effect = lambda u: 28 if u == pressure.spawn else 2
+    elif change == "late":
+        bot.time = 185
+    elif change == "recovery":
+        pressure.recovery.active = True
+    elif change == "cleared":
+        pressure.spawn_cleared = True
+    elif change == "busy":
+        bot.unit_tags_received_action.add(ling.tag)
+    elif change == "replacement":
+        bot.state.dead_units = {190}
+    pressure._advance()
+    if change == "busy":
+        ling.attack.assert_not_called()
+    else:
+        ling.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.parametrize("scouting", [True, False])
+def test_supply_for_an_active_gateway_attack_is_available_before_the_next_overlord(
+    bot, scouting
+):
+    pressure = first_escort_wave(bot, 2)
+    bot.enemy_race = Race.Protoss
+    if scouting:
+        pressure.gateway.scouting = True
+    else:
+        pressure.gateway.tag = 85
+        pressure.gateway.target = piece(85, Unit.PYLON)
+    pressure._train_larvae(pool_ready=True)
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+
+
+def test_a_protoss_escort_does_not_delay_a_supply_blocked_larva(bot):
+    pressure = first_escort_wave(bot, 0)
+    bot.enemy_race = Race.Protoss
+    pressure.gateway.scouting = True
+    pressure._train_larvae(pool_ready=True)
+    bot.larva.first.train.assert_called_once_with(Unit.OVERLORD)
+
+
+def test_old_pylon_tag_alone_is_not_a_reason_to_delay_supply(bot):
+    pressure = first_escort_wave(bot, 2)
+    bot.enemy_race = Race.Protoss
+    pressure.gateway.tag = 85
+    pressure._train_larvae(pool_ready=True)
+    bot.larva.first.train.assert_called_once_with(Unit.OVERLORD)
