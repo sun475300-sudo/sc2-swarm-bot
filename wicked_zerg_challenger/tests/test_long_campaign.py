@@ -530,3 +530,56 @@ def test_start_failure_keeps_the_opponent_breakdown(sandbox, tmp_path):
     assert report["by_race"]["Terran"]["errors"] == 1
     assert report["completed_games"] == 1
     assert report["win_rate"] == 100
+
+
+def test_exports_only_sealed_windows_without_local_paths(sandbox, tmp_path):
+    from scripts.export_campaign_checkpoints import _share, export
+
+    args, calls, results, _ = sandbox
+    out = tmp_path.parent / (tmp_path.name + "-public")
+    results.update({1: "LOSS", 2: "TIE"})
+    assert run.main(args + ["--batch-size", "99"]) == 0
+    with pytest.raises(ValueError, match="No complete"):
+        export(tmp_path, out, 1)
+    assert not out.exists()
+
+    assert run.main(args) == 0
+    assert run.main(args + ["--batch-size", "2"]) == 0
+    assert export(tmp_path, out, 1) == 1
+    first = out / "s1/001.json"
+    snapshot = first.read_bytes()
+    assert str(tmp_path).encode() not in snapshot
+    assert b"replay_path" not in snapshot and b"report_path" not in snapshot
+    assert b"match.log" not in snapshot and b"SC2Replay" not in snapshot
+    report = json.loads(snapshot)
+    assert report["window_number"] == 1
+    assert report["completed_games"] == 100
+    assert not report["qualifying"] and "gate_passed" not in report
+    assert report["wins"] == 98 and report["ties"] == report["losses"] == 1
+    assert report["games"][-1]["number"] == 100
+    original = json.loads((tmp_path / "games/001/verified.json").read_text())
+    assert _share({**original, "debug_log": "private"}) == report["games"][0]
+
+    assert run.main(args + ["--batch-size", "100"]) == 0
+    assert export(tmp_path, out, 1) == 2
+    assert first.read_bytes() == snapshot and len(calls) == 200
+    second = json.loads((out / "s1/002.json").read_text())
+    assert [r["number"] for r in second["games"]] == list(range(101, 201))
+    assert second["completed_games"] == 200 and second["wins"] == 198
+    assert export(tmp_path, out, 1) == 2
+    first.write_text("{}")
+    with pytest.raises(ValueError, match="changed"):
+        export(tmp_path, out, 1)
+    assert first.read_text() == "{}"
+
+
+def test_export_rechecks_original_replays(sandbox, tmp_path):
+    from scripts.export_campaign_checkpoints import export
+
+    args, calls, _, _ = sandbox
+    out = tmp_path.parent / (tmp_path.name + "-public")
+    assert run.main(args + ["--batch-size", "100"]) == 0
+    (tmp_path / "games/001/run-01" / trial.REPLAY).unlink()
+    with pytest.raises(ValueError, match="Incomplete evidence"):
+        export(tmp_path, out, 1)
+    assert not out.exists() and len(calls) == 100

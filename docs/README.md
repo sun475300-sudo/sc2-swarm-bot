@@ -7,7 +7,9 @@
 | --- | --- |
 | 내장 AI와 대전하기 | [엔진과 맵 준비](#엔진과-맵-준비) · [한 경기 실행](#한-경기-실행) · [여러 경기 실행](#여러-경기-실행과-승률-판정) |
 | 중간 난이도부터 100경기씩 검증하기 | [8단계 시험 계획과 승급 기준](SC2_DIFFICULTY_PLAN.md) · [시작과 재개](#난이도별-100경기-검증) · [실제 결과](reports/sc2-difficulty.md) |
-| CheatMoney 100경기 분석 | [실제 평가와 전후 비교](reports/2026-12-30-cheatmoney.md) · [경기별 기록](../data/reports/difficulty/s1/07-CheatMoney-00.json) · [저그전 한 경기 실행](../README.md#cheatmoney-저그전-한-경기) |
+| CheatInsane 1만 경기 장기 검증 | [첫 100경기와 시간 예측](reports/2027-01-01-cheatinsane.md) · [실행과 재개](SC2_LONG_CAMPAIGN.md) · [결과와 리플레이 해시](../data/reports/long-campaign/s1/001.json) |
+| CheatMoney 평가와 재검증 | [승급 100경기](../data/reports/difficulty/s1/07-CheatMoney-00.json) · [후반 생산 수정과 새 시드 검증](reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [버전별 경기 기록](../data/reports/2026-12-30-cheatmoney-comparison.json) · [저그전 한 경기](../README.md#cheatmoney-저그전-한-경기) |
+| 테란전 첫 확장과 새 시드 검증 | [전략 수정 전후와 추가 100경기](reports/2027-01-01-terran.md) · [일꾼·교전 수치와 결과](../data/reports/2027-01-01-terran.json) |
 | 승패와 승률 확인하기 | [결과 JSON 읽기](#결과-json-읽기) · [초기 테란전 2경기](../data/reports/medium-terran.json) |
 | 테란전 비교하기 | [첫 테란전](reports/2026-12-29-terran.md) · [정찰 판단 수정 전후](reports/2026-12-29-scout.md) · [일꾼 대피와 전차 피해](reports/2026-12-29-workers.md) · [궤멸충 생산과 여왕 명령](reports/2026-12-29-tanks.md) |
 | 자동 테스트 결과 확인하기 | [검사 대상과 결과](../data/reports/readiness.json) · [README 상태표](../README.md#자동-검사와-초기-테란전-기록) |
@@ -55,6 +57,16 @@ python wicked_zerg_challenger/run_single_game.py --map AbyssalReefLE --enemy-rac
 
 **결과 JSON과 리플레이를 함께 저장할 때**는 [README의 테란전 한 경기 명령](../README.md#테란전-한-경기)을 사용하세요.
 [여러 경기 실행기](../wicked_zerg_challenger/run_mass_test.py)로 보통(Medium) 난이도 테란전 한 경기를 치릅니다.
+
+### CheatMoney 저그전 70131 재대전
+
+[후반 생산 문제를 확인한 경기](reports/2026-12-30-cheatmoney.md#10분-이후-바퀴를-생산하지-않은-이유)와 같은 상대, 시드, 맵과 시간 제한으로 현재 코드를 실행합니다. 이전 기록을 보존하려면 출력 폴더 두 곳에 새 경로를 지정하세요.
+
+```bash
+python wicked_zerg_challenger/run_mass_test.py --opponent Zerg --difficulty CheatMoney --opening pool-pressure --maps AbyssalReefLE --games 1 --seed 70131 --max-game-time 1800 --output test_results/cheatmoney-70131/result.json --replay-dir test_results/cheatmoney-70131
+```
+
+시드가 같아도 전투와 생산 순서가 달라질 수 있습니다. 10분 시점에 완성된 건물과 11분 이후 바퀴 생산량을 함께 확인하세요. 단독 재대전 성적은 승급 평가에 합산하지 않습니다.
 
 ## 여러 경기 실행과 승률 판정
 

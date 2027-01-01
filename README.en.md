@@ -9,7 +9,7 @@ It uses Overlords and Zerglings to spot threats, adjusts resource gathering and 
 
 ## Current status
 
-**The bot has passed seven of eight stages against the built-in AI.** It won 89 of 100 games in the CheatMoney evaluation. CheatInsane, the last stage, has yet to be evaluated.
+**The bot has passed seven of eight stages against the built-in AI.** It won 89 of 100 games in the CheatMoney evaluation. The final stage, CheatInsane, still awaits its promotion trial.
 
 | Stage | W–L–D | Win rate | Terran | Zerg | Protoss | Tested revision |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -20,13 +20,38 @@ Each race column shows wins out of games played. Each evaluation used one fixed 
 
 [All stages and previous attempts](docs/reports/sc2-difficulty.md) · [Offline match results](data/reports/sc2-difficulty.html) · [Evaluation plan](docs/SC2_DIFFICULTY_PLAN.md)
 
+### CheatInsane long-term evaluation
+
+**100 / 10,000 real games** · 51 wins, 49 losses, 0 draws · 51.0% wins · 0 errors · 0 interruptions
+
+We pinned [`6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140) for 100 checkpoints of 100 games each. The first checkpoint included 12 wins in 34 games against Terran, 30 in 33 against Zerg and 9 in 33 against Protoss. Promotion trials stay separate. [First checkpoint and timing](docs/reports/2027-01-01-cheatinsane.md) · [Run and resume](docs/SC2_LONG_CAMPAIGN.md) · [Game records](data/reports/long-campaign/s1/001.json)
+
+### CheatMoney retests
+
+After the Terran expansion change, [`6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140) recorded **89 wins, 10 losses and 1 draw** on seeds 70300–70399. [Matched Terran games and separate 100-game results](docs/reports/2027-01-01-terran.md)
+
+We also tested late-game Zerg production in three sets of 100 games on [`a2aef6b`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a2aef6b77903b1392849d968b115894d0378d94a). The development seeds exposed a late-game production issue against Zerg. We used the new seeds for the first time after the fix. Each set is separate from the promotion result.
+
+| Seeds | W–L–D | Win rate | Terran | Zerg | Protoss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Terran fix 70300–70399 | 89–10–1 | **89%** | 31/34 | 26/33 | 32/33 |
+| New 70200–70299 | 90–10–0 | **90%** | 31/34 | 26/33 | 33/33 |
+| Development 70100–70199 | 85–14–1 | **85%** | 32/34 | 22/33 | 31/33 |
+| Promotion 70000–70099 | 92–8–0 | **92%** | 28/34 | 32/33 | 32/33 |
+
+[Match analysis in Korean](docs/reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [Results by revision](data/reports/2026-12-30-cheatmoney-comparison.json)
+
 ### Recent changes
 
+- **Terran expansion.** After a stalled attack, the bot saves for a Hatchery for up to 32 seconds when the main is safe and at least four Roaches are available there. An attack takes priority.
 - **Against Zerg**, the bot can keep pressing after killing defenders. It also remembers a pair of enemy Roaches for 32 seconds so killing one does not delay the switch to its own Roaches.
+- **Late-game Roach production** continues against Zerg when the Roach Warren is ready but none of the late-game targets can be trained at ten minutes. Base attacks still trigger immediate defense.
 - **After a stalled attack**, the bot prepares an Extractor and a Roach Warren. Against Terran, it groups Zergling reinforcements when it spots Marines.
 - **Defense and production** now guard against repeated exits from defensive mode and duplicate Queen inject orders. Troops skip retreat orders when no base remains. The bot skips the one-minute expansion check during `pool-pressure` because the monitor cannot observe the opening minute.
 
-[All nine topic branches are included in `main`](docs/BRANCH_POLICY.md). [Revision `2a049b7` passed 1,784 automated tests and the package checks](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/runs/52733536647). See [automated checks and earlier matches](#automated-checks-and-earlier-matches) for the individual revisions.
+We [integrated nine topic branches](docs/BRANCH_POLICY.md) into `main` on December 30, 2026. [Revision `a2aef6b` passed 1,814 automated tests and the package checks](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/runs/52746936485). See [automated checks and earlier matches](#automated-checks-and-earlier-matches) for the individual revisions.
+
+[Campaign revision `6b4e271` passed 1,902 automated tests and the package checks](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/runs/53074786514).
 
 ## Getting started
 
@@ -77,6 +102,8 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Zerg --difficulty Chea
 The report and replay go in `test_results/cheatmoney-70013/`. Use a new output directory for each run to preserve previous files. A standalone game does not count toward stage promotion.
 
 ### Evaluate 100 games per difficulty
+
+Use the [CheatInsane campaign guide](docs/SC2_LONG_CAMPAIGN.md) for long-term evaluation. The command below runs promotion trials.
 
 This command runs through Medium and writes results to `test_results/trials/` by default.
 
