@@ -21,6 +21,8 @@ Each race column shows wins out of games played. Each evaluation used one fixed 
 
 [All stages and previous attempts](docs/reports/sc2-difficulty.md) · [Offline match results](data/reports/sc2-difficulty.html) · [Evaluation plan](docs/SC2_DIFFICULTY_PLAN.md)
 
+**Independent check**　Revision `7f574b4` recorded [**83 wins, 16 losses and 1 draws**](docs/reports/2027-01-01-insane-confirmation.md) on 100 new seeds. This sample is separate from the promotion trial and the 10,000-game campaign.
+
 ### CheatInsane long-term evaluation
 
 **500 / 10,000 real games** · 278 wins, 222 losses, 0 draws · 55.60% wins · 0 errors · 0 interruptions

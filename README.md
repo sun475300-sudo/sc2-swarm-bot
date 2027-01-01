@@ -22,6 +22,8 @@
 
 [전체 단계와 재시험 기록](docs/reports/sc2-difficulty.md) · [경기별 결과표 HTML](data/reports/sc2-difficulty.html) · [시험 계획서 PDF](docs/SC2_DIFFICULTY_PLAN.pdf)
 
+**승급 버전 재검증**　승급 커밋 `7f574b4`에서 [새로운 시드 100개](docs/reports/2027-01-01-insane-confirmation.md)로 확인한 결과는 **83승 16패 1무(83%)**입니다. 정식 승급과 1만 경기 검증에는 합산하지 않습니다.
+
 ### CheatInsane 장기 검증
 
 **실제 500 / 10,000경기** · 278승 222패 0무 · 승률 55.60% · 실행 오류 0건 · 중단 0건

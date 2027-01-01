@@ -536,3 +536,92 @@ def test_scout_and_spine_comparison_keeps_same_opponents_and_separate_new_seeds(
                 _check_scout_metrics(row)
     assert not any(r["early_spine_started"] for r in zerg["before"]["games"])
     assert any(r["early_spine_completed"] for r in zerg["after"]["games"])
+
+
+def _check_holdout_observations(row):
+    obs = row["observations"]
+    assert (
+        0
+        <= obs["enemy_workers_lost_180"]
+        <= obs["enemy_workers_lost_210"]
+        <= obs["enemy_workers_lost_270"]
+    )
+    if row["race"] == "Protoss":
+        first = obs["initial_pylon_lost_by_260"]
+        assert first is None or 0 < first <= 260
+    elif row["race"] == "Terran":
+        assert obs["roaches_lost_to_marauders_270_540"] >= 0
+        assert obs["roaches_lost_to_tanks_270_540"] >= 0
+    else:
+        assert obs["drones_lost_to_banelings_180_270"] >= 0
+        if obs["first_muta"] is not None:
+            assert (
+                obs["first_spire_started"]
+                < obs["first_spire_completed"]
+                < obs["first_muta"]
+            )
+            if obs["first_muta_lost"] is not None:
+                assert (
+                    obs["first_muta"]
+                    <= obs["first_muta_lost"]
+                    <= row["game_seconds"] + 0.01
+                )
+
+
+def _check_holdout_schedule(data, passed):
+    assert data["record"] == "independent_confirmation"
+    assert data["campaign"] is data["qualifying"] is False
+    assert "gate_passed" not in data
+    assert passed["gate_passed"] and passed["wins"] >= 80
+    for key in (
+        "evidence",
+        "stage",
+        "difficulty",
+        "source_commit",
+        "source_dirty",
+        "map",
+        "opening",
+        "game_step",
+        "packages",
+        "realtime",
+        "train_mode",
+        "show_debug_overlay",
+    ):
+        assert data[key] == passed[key]
+    assert data["game_time_limit"] == passed["max_game_time"]
+    assert data["reference_attempt"] == passed["attempt"]
+    assert (
+        datetime.fromisoformat(passed["finished_at"])
+        < datetime.fromisoformat(data["assigned_at"])
+        < datetime.fromisoformat(data["started_at"])
+    )
+    assert data["first_seed"] == 754000 and data["last_seed"] == 754099
+    assert data["rotation"] == ["Zerg", "Protoss", "Terran"]
+    for row in data["games"]:
+        assert row["game_version"] == passed["game_version"]
+        _check_holdout_observations(row)
+    assert min(row["started_at"] for row in data["games"]) == data["started_at"]
+    assert max(row["finished_at"] for row in data["games"]) == data["finished_at"]
+
+
+def test_independent_confirmation_follows_the_pass_without_reusing_its_games():
+    report = _read(REPORTS / "2027-01-01-insane-confirmation.json")
+    trials = sorted((REPORTS / "difficulty/s1").glob("08-CheatInsane-*.json"))
+    _check_holdout_schedule(report, _read(trials[-1]))
+    earlier = sorted((REPORTS / "difficulty/s1").glob("*.json"))
+    earlier.extend((REPORTS / "long-campaign/s1").glob("*.json"))
+    hashes = set()
+    for path in earlier:
+        for row in _read(path)["games"]:
+            assert not report["first_seed"] <= row["random_seed"] <= report["last_seed"]
+            hashes.add(row["replay_sha256"])
+    assert _check_opening_games(report, report, hashes) == [
+        (report["rotation"][i % 3], report["first_seed"] + i) for i in range(100)
+    ]
+    assert set(report["by_race"]) == set(report["rotation"])
+    for race, sample in report["by_race"].items():
+        group = [r for r in report["games"] if r["race"] == race]
+        assert sample["total_games"] == len(group)
+        assert not sample["errors"]
+        for status, key in (("WIN", "wins"), ("LOSS", "losses"), ("TIE", "ties")):
+            assert sample[key] == sum(g["result"] == status for g in group)
