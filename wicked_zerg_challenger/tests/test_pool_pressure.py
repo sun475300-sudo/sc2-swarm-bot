@@ -2146,3 +2146,67 @@ async def test_air_order_survives_handoff_without_bypassing_a_defense_order(bot,
         bot.larva.first.train.assert_called_once_with(Unit.MUTALISK)
     else:
         assert not any(larva.train.called for larva in bot.larva)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["refunded", "attacked", "paid", "timeout", "pending"])
+async def test_retry_refunded_spire_at_another_site_once_after_guards_leave(bot, mode):
+    pressure = guarded_zerg_base(bot)
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.units.extend(piece(i, Unit.ROACH) for i in range(94, 98))
+    pressure.reserve_since = 159.64
+    bot.time = 387.32
+    bot.minerals, bot.vespene = 355, 200
+    await pressure.on_step()
+    assert bot.build.await_args.args == (Unit.SPIRE,)
+    first = bot.build.await_args.kwargs["near"]
+    assert pressure.deployed == bot.units(Unit.ROACH).tags
+
+    # 이동 중에는 엔진이 비용을 먼저 차감한다. 저글링을 계속 뽑을 수 있다.
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.SPIRE)
+    bot.time += 0.54
+    bot.minerals, bot.vespene = 170, 0
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+    assert bot.build.await_count == 1
+
+    bot.time = 387.32 + pressure.MAX_WAIT if mode == "timeout" else 392.68
+    if mode != "pending":
+        bot.already_pending.side_effect = None
+    if mode == "attacked":
+        ground_enemy(bot)
+        bot.townhalls.first.health -= 10
+    if mode == "paid":
+        bot.structures.append(piece(507, Unit.SPIRE))
+        bot.structures[-1].is_ready = False
+    bot.minerals, bot.vespene = 240, 212
+    await pressure.on_step()
+    if mode == "refunded":
+        assert bot.build.await_count == 2
+        assert bot.build.await_args.args == (Unit.SPIRE,)
+        assert bot.build.await_args.kwargs["near"].distance_to(first) > 3
+        bot.time += 5
+        await pressure.on_step()
+        assert bot.build.await_count == 2
+    else:
+        assert bot.build.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["save", "danger", "guards", "timeout"])
+async def test_started_spire_keeps_first_mutalisk_gas_after_departure(bot, mode):
+    pressure = await start_recovery_spire(bot)
+    bot.structures[-1].is_ready = False
+    if mode == "timeout":
+        pressure.recovery.first_muta.deadline = bot.time + 34
+    bot.time += 34
+    bot.vespene = 68
+    if mode == "guards":
+        bot.units.remove(bot.units(Unit.ROACH).first)
+    pressure.deployed = bot.units(Unit.ROACH).tags
+    if mode == "danger":
+        ground_enemy(bot)
+        bot.townhalls.first.health -= 10
+    await pressure.on_step()
+    kind = Unit.ZERGLING if mode == "save" else Unit.ROACH
+    bot.larva.first.train.assert_called_once_with(kind)

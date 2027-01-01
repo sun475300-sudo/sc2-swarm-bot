@@ -132,11 +132,15 @@ class PoolPressure:
             or home_workers < self.recovery.WORKER_TARGET
         ):
             return False
-        guards = sum(
-            r.tag not in self.deployed and r.distance_to(home) < 15
-            for r in b.units(Unit.ROACH).ready
+        guards = b.units(Unit.ROACH).ready
+        if len(guards) < self.HOME_GUARDS or not self._safe_to_invest(home):
+            return False
+        if self.recovery.air_work_remaining():
+            return True
+        at_home = sum(
+            r.tag not in self.deployed and r.distance_to(home) < 15 for r in guards
         )
-        return guards >= self.HOME_GUARDS and self._safe_to_invest(home)
+        return at_home >= self.HOME_GUARDS
 
     def _safe_to_invest(self, base):
         b = self.bot

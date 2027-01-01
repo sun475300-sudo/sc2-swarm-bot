@@ -20,6 +20,7 @@ class PressureRecovery:
     def __init__(self, bot):
         self.bot = bot
         self.active = False
+        self.spire_retry_until = 0
         self.first_muta = None
         self._reset_budget()
         self.ling_swarm = False
@@ -170,6 +171,33 @@ class PressureRecovery:
             placement_step=1,
         )
 
+    def air_work_remaining(self):
+        b = self.bot
+        if self.first_muta is None:
+            return False
+        if b.structures(Unit.SPIRE):
+            self.spire_retry_until = 0
+            return self.first_muta.needed(b)
+        return b.time < self.spire_retry_until and not spire_started(b)
+
+    async def _order_spire(self, home, wait):
+        b = self.bot
+        near = home.position.towards(b.game_info.map_center, 5)
+        retry = b.time < self.spire_retry_until
+        if retry:
+            # 일벌레가 도착했을 때 자리가 막히면 이동 경로 옆을 한 번 더 확인한다.
+            x, y = near - home.position
+            near = home.position.offset((y, -x))
+            self.spire_retry_until = 0
+        ordered = await b.build(
+            Unit.SPIRE, near=near, random_alternative=False, placement_step=1
+        )
+        if ordered:
+            if not retry:
+                self.spire_retry_until = b.time + wait
+            self.first_muta = FirstMutalisk(b.time + 4 * wait)
+        return ordered
+
     async def air_transition(self, home, protected, wait):
         """저그전의 첫 수비대가 갖춰지면 바퀴에 쓰던 가스로 대공 기술을 준비한다."""
         b = self.bot
@@ -188,15 +216,7 @@ class PressureRecovery:
         )
         if ready and b.can_afford(Unit.SPIRE):
             self._reset_budget()
-            ordered = await b.build(
-                Unit.SPIRE,
-                near=home.position.towards(b.game_info.map_center, 5),
-                random_alternative=False,
-                placement_step=1,
-            )
-            if ordered:
-                self.first_muta = FirstMutalisk(b.time + 4 * wait)
-            return ordered
+            return await self._order_spire(home, wait)
         if not ready and not morphing:
             if not home.is_idle or home.tag in b.unit_tags_received_action:
                 self._reset_budget()
