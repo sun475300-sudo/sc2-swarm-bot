@@ -2352,3 +2352,26 @@ async def test_failed_spire_builder_is_not_sent_along_the_same_blocked_path(bot,
     else:
         bot.build.assert_not_awaited()
         assert bot.larva.first.train.called
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["ready", "empty", "under_attack", "unbuilt"])
+async def test_paid_natural_does_not_block_training_from_a_ready_spire(bot, mode):
+    pressure = await start_recovery_spire(bot)
+    bot.time = 481.61
+    bot.minerals, bot.vespene = 125, 102
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.HATCHERY)
+    if mode == "empty":
+        bot.units.remove(bot.units(Unit.ROACH).first)
+    if mode == "under_attack":
+        ground_enemy(bot)
+        bot.townhalls.first.health -= 10
+    if mode == "unbuilt":
+        bot.structures.pop()
+        pressure.recovery.spire_retry_until = bot.time + 8
+        bot.minerals, bot.vespene = 240, 212
+
+    await pressure.on_step()
+    assert bot.build.await_count == 1
+    kind = Unit.MUTALISK if mode == "ready" else Unit.ROACH
+    bot.larva.first.train.assert_called_once_with(kind)

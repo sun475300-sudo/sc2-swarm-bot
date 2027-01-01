@@ -128,8 +128,8 @@ class PoolPressure:
         home_workers = b.supply_workers - len(b.workers.tags & self.escorts)
         if (
             not home.is_ready
-            or b.already_pending(Unit.HATCHERY)
             or home_workers < self.recovery.WORKER_TARGET
+            or (b.already_pending(Unit.HATCHERY) and not b.structures(Unit.SPIRE).ready)
         ):
             return False
         guards = b.units(Unit.ROACH).ready
