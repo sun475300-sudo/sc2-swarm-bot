@@ -304,3 +304,51 @@ def test_opening_comparison_keeps_paired_seeds_out_of_promotion_and_campaign_tot
     assert all(
         not 80000 <= seed < 90000 for rows in samples.values() for _, seed in rows
     )
+
+
+def test_reinforcement_comparisons_use_common_seeds_and_preserve_earlier_games():
+    report = _read(REPORTS / "2027-01-01-insane-reinforcements.json")
+    opening = _read(REPORTS / "2027-01-01-insane-opening.json")
+    assert report["record"] == "reinforcement_comparison"
+    for key, value in opening.items():
+        if key not in {"record", "samples"}:
+            assert report[key] == value
+    assert "gate_passed" not in report
+    hashes = set()
+    samples = report["samples"]
+    expected = {
+        "protoss": ("Protoss", 16),
+        "terran": ("Terran", 20),
+        "protoss_fresh": ("Protoss", 16),
+    }
+    assert samples.keys() == expected.keys()
+    prior = {
+        row["seed"]: row
+        for key in ("escort", "terran_rematch")
+        for row in opening["samples"][key]["games"]
+    }
+    seeds = set()
+    for name, (race, size) in expected.items():
+        before, after = samples[name]["before"], samples[name]["after"]
+        assert before["source_commit"] != after["source_commit"]
+        pairs = _check_opening_games(before, report, hashes)
+        assert pairs == _check_opening_games(after, report, hashes)
+        assert len(pairs) == size
+        for side, seed in pairs:
+            assert side == race and seed not in seeds
+            assert not 80000 <= seed < 90000
+            seeds.add(seed)
+        for row in before["games"]:
+            if row["seed"] in prior:
+                old = prior.pop(row["seed"])
+                for key in (
+                    "result",
+                    "race",
+                    "replay_sha256",
+                    "enemy_workers_lost_180",
+                ):
+                    assert row[key] == old[key]
+        for row in before["games"] + after["games"]:
+            assert 0 < row["ling_14"] <= row["game_seconds"]
+            assert row["enemy_workers_lost_180"] <= row["enemy_workers_lost_240"]
+    assert not prior
