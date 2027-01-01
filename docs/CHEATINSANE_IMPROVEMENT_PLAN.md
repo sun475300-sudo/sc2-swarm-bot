@@ -4,6 +4,12 @@
 
 [정식 승급 결과](reports/sc2-difficulty.md) · [장기 검증 진행률](reports/cheatinsane-campaign.md) · [같은 시드에서 확인한 패인](reports/2027-01-01-insane-rematches.md) · [실행 방법](README.md#난이도별-100경기-검증)
 
+## 실행 현황
+
+- **8단계 통과.** CheatInsane 정식 시도별 100경기 결과는 [73승](../data/reports/difficulty/s1/08-CheatInsane-00.json) → [75승](../data/reports/difficulty/s1/08-CheatInsane-01.json) → [82승](../data/reports/difficulty/s1/08-CheatInsane-02.json)임. [최근 버전 `7f574b4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7f574b4bded302362b37994955a63c1e41abb524)에서 82승 18패 0무를 기록함. 통과 버전의 독립 검증은 별도 시드 754000~754099로 진행함.
+- 개발용 비교에서 [관문 접근 경로를 바꾼 48쌍](reports/2027-01-01-insane-scout.md)은 32승에서 43승으로 늘었음. 저그전 32쌍은 340초 전 본진 파괴가 6건에서 3건으로 줄었으나 두 버전 모두 18승이었음.
+- [장기 검증](reports/cheatinsane-campaign.md)은 같은 버전으로 100경기씩 재개함. 아래 표와 소요 시간은 계획을 세울 때의 수치로 보존함. 최신 완료 수와 실측 시간은 장기 검증 문서에서 확인함.
+
 ## 1. 시험 개요
 
 ### 1.1 측정 대상과 기준 시점
@@ -34,7 +40,7 @@
 
 정식 8단계 편성은 저그 34경기, 프로토스 33경기, 테란 33경기임. 예를 들어 저그전에서 30승을 기록하면 다른 두 종족에서 합계 50승이 필요함. 두 종족에서 각각 25승을 거두는 경우가 한 예임. 종족별 승수에 별도 합격선을 추가하지 않음.
 
-## 2. 시험 항목별 결과 요약
+## 2. 계획 수립 시점의 시험 결과 요약
 
 | No. | 시험 항목 | 판정 기준 | 실측 결과 | 판정(Pass/Fail) | 비고 |
 | --- | --- | --- | --- | --- | --- |

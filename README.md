@@ -10,11 +10,11 @@
 
 ## 현재 상태
 
-**내장 AI 8단계 중 7단계를 통과했습니다.** CheatInsane 정식 2차 평가에서 75승 25패 0무를 기록해 통과까지 5승이 부족했습니다.
+**내장 AI 8단계를 모두 통과했습니다.** CheatInsane 정식 3차 평가에서 82승 18패 0무를 기록해 승급 기준을 충족했습니다.
 
 | 승급 평가 | 승·패·무 | 승률 | 테란 | 저그 | 프로토스 | 평가 버전 |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| [CheatInsane](docs/reports/sc2-difficulty.md) | [75·25·0](data/reports/difficulty/s1/08-CheatInsane-01.json) | **75%** | 29/33 | 24/34 | 22/33 | [`e168228`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/e1682287e3cf32de96d654e755f0357a048f6ffa) |
+| [CheatInsane](docs/reports/sc2-difficulty.md) | [82·18·0](data/reports/difficulty/s1/08-CheatInsane-02.json) | **82%** | 26/33 | 32/34 | 24/33 | [`7f574b4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7f574b4bded302362b37994955a63c1e41abb524) |
 | [CheatMoney](docs/reports/2026-12-30-cheatmoney.md) | [89·11·0](data/reports/difficulty/s1/07-CheatMoney-00.json) | **89%** | 28/34 | 29/33 | 32/33 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
 | [CheatVision](docs/reports/2026-12-30-cheatvision.md) | [83·17·0](data/reports/difficulty/s1/06-CheatVision-01.json) | **83%** | 26/33 | 25/33 | 32/34 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
 
@@ -44,6 +44,8 @@
 [수정 전후 비교와 패인](docs/reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [버전별 경기 기록](data/reports/2026-12-30-cheatmoney-comparison.json)
 
 ### 최근 변경
+
+[관문 주변 정찰과 광물 지대 방어](docs/reports/2027-01-01-insane-scout.md)를 같은 시드로 비교했습니다. 프로토스전 48경기에서 32승이 43승으로 늘었습니다. 저그전 32경기에서는 340초 전 본진 파괴가 6건에서 3건으로 줄었고 승수는 18승으로 같았습니다. [바퀴 소굴 건설 재시도](docs/reports/2027-01-01-insane-recovery.md)도 별도로 검증했습니다.
 
 [수정탑 파괴 후 증원과 호위 일벌레 보호](docs/reports/2027-01-01-insane-followup.md)를 같은 시드에서 비교했습니다. 프로토스전 32경기는 21승에서 25승, 저그전 24경기는 17승에서 18승으로 늘었습니다. [테란전의 보급 시점 변경](docs/reports/2027-01-01-insane-reinforcements.md)은 20경기에서 11승에서 16승으로 바뀌었습니다.
 

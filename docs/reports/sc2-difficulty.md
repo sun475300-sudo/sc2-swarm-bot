@@ -1,9 +1,9 @@
 # SC2 내장 AI 난이도별 100경기 검증 결과
 
-> **승급 보류 · 7/8단계 통과**
-> 마지막으로 마친 CheatInsane에서 75승 25패 0무, 승률 75%를 기록했습니다. 이 문서는 100경기를 모두 마친 표본만 보여 줍니다.
+> **최종 통과 · 8/8단계 통과**
+> 마지막으로 마친 CheatInsane에서 82승 18패 0무, 승률 82%를 기록했습니다. 이 문서는 100경기를 모두 마친 표본만 보여 줍니다.
 
-기록 기간은 한국 시간 2026-12-29 14:35:46부터 2027-01-01 17:46:20까지입니다. 각 단계의 승급은 독립적으로 판정합니다. 재시험을 포함해 1,100경기를 마쳤고 940경기를 이겼습니다.
+기록 기간은 한국 시간 2026-12-29 14:35:46부터 2027-01-01 19:36:57까지입니다. 각 단계의 승급은 독립적으로 판정합니다. 재시험을 포함해 1,200경기를 마쳤고 1,022경기를 이겼습니다.
 
 [시험 계획](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/docs/SC2_DIFFICULTY_PLAN.md) · [실행과 재개 방법](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/docs/README.md#난이도별-100경기-검증) · [경기별 JSON](https://github.com/sun475300-sudo/sc2-swarm-bot/tree/main/data/reports/difficulty/s1)
 
@@ -20,9 +20,9 @@
 | 05 | [VeryHard](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/05-VeryHard-00.json) | 100·0·0 | 100% | 33/33 | 34/34 | 33/33 | 통과 | [`7c114cd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7c114cd0ec23ca7e91389e787f9c8b0b42a00eb7) |
 | 06 | [CheatVision](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/06-CheatVision-01.json) | 83·17·0 | 83% | 26/33 | 25/33 | 32/34 | 통과 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
 | 07 | [CheatMoney](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/07-CheatMoney-00.json) | 89·11·0 | 89% | 28/34 | 29/33 | 32/33 | 통과 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
-| 08 | [CheatInsane](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/08-CheatInsane-01.json) | 75·25·0 | 75% | 29/33 | 24/34 | 22/33 | 미달 | [`e168228`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/e1682287e3cf32de96d654e755f0357a048f6ffa) |
+| 08 | [CheatInsane](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/08-CheatInsane-02.json) | 82·18·0 | 82% | 26/33 | 32/34 | 24/33 | 통과 | [`7f574b4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7f574b4bded302362b37994955a63c1e41abb524) |
 
-통과한 단계에 적용한 봇 버전은 5개입니다. 각 버전의 검증 범위는 위 표와 같습니다.
+통과한 단계에 적용한 봇 버전은 6개입니다. 각 버전의 검증 범위는 위 표와 같습니다.
 
 ## 재현 조건과 근거
 
@@ -48,6 +48,7 @@
 | CheatMoney | [1차](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/07-CheatMoney-00.json) | 70000~70099 | 89승 11패 0무 | 59분 11초 | 0 | 통과 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
 | CheatInsane | [1차](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/08-CheatInsane-00.json) | 80000~80099 | 73승 27패 0무 | 20분 34초 | 0 | 미달 | [`4ff6078`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/4ff6078ebf89d56d493d1df8aa30a9953bab46c8) |
 | CheatInsane | [2차](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/08-CheatInsane-01.json) | 80100~80199 | 75승 25패 0무 | 20분 13초 | 0 | 미달 | [`e168228`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/e1682287e3cf32de96d654e755f0357a048f6ffa) |
+| CheatInsane | [3차](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/08-CheatInsane-02.json) | 80200~80299 | 82승 18패 0무 | 20분 56초 | 0 | 통과 | [`7f574b4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7f574b4bded302362b37994955a63c1e41abb524) |
 
 ## 경기별 분석
 
@@ -482,5 +483,55 @@
 - 테란전 패배 시드는 80111, 80132, 80177, 80189입니다.
 - 저그전 패배 시드는 80103, 80115, 80118, 80127, 80133, 80142, 80157, 80172, 80181, 80184입니다.
 - 프로토스전 패배 시드는 80110, 80116, 80122, 80128, 80134, 80137, 80155, 80158, 80161, 80170, 80197입니다.
+
+</details>
+
+### 08 CheatInsane · 3차
+
+2027-01-01 19:16:01 시작 · 2027-01-01 19:36:57 종료 · [경기별 기록](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/data/reports/difficulty/s1/08-CheatInsane-02.json)
+
+**CheatInsane 3차에서 82승 18패 0무, 승률 82%로 통과했습니다. 테란 26/33 · 저그 32/34 · 프로토스 24/33입니다.**
+
+평가 버전 [7f574b4](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7f574b4bded302362b37994955a63c1e41abb524)에서 시드 80200~80299를 사용했습니다. 실행 오류 0건, 재시도 0건입니다. [초반 교전 재대전](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/docs/reports/2027-01-01-insane-opening.md)과 [고정 버전의 장기 검증](https://github.com/sun475300-sudo/sc2-swarm-bot/blob/main/docs/reports/cheatinsane-campaign.md)은 승급 집계에서 제외했습니다. 지난 100경기의 승패도 이번 시도에 합산하지 않았습니다.
+
+| 상대 | 경기 중 관측한 상황 | 해당 경기의 승·패·무 |
+| --- | --- | ---: |
+| 프로토스 | 135초 이내에 처음 건설된 수정탑을 파괴함 | 22승 4패 0무 |
+| 프로토스 | 135초 안에 첫 수정탑을 파괴하지 못함 | 2승 5패 0무 |
+| 테란 | 180초까지 건설로봇 10기 이상을 처치함 | 22승 0패 0무 |
+| 테란 | 180초까지 건설로봇 처치 수가 10기 미만임 | 4승 7패 0무 |
+| 저그 | 180~270초에 맹독충으로 일벌레를 잃지 않음 | 32승 2패 0무 |
+
+위 구분은 경기 양상을 비교하기 위한 관측값입니다. 같은 상대 종족 안의 두 행은 겹치지 않습니다. 경기 도중의 우세가 처치 수와 승패에 함께 영향을 줄 수 있어 해당 수치만으로 원인을 확정할 수 없습니다.
+
+종료 시각 기준 마지막 패배는 시드 80297의 프로토스전입니다. 180초까지 상대 일꾼 5기를 처치하고 저글링 12기를 잃었습니다. 첫 수정탑은 132.72초에 파괴했습니다. 리플레이에서 확인한 경기 길이는 822.3초입니다.
+
+시드 80297에서 180초 기준 양쪽은 저글링 14기와 탐사정 21기였습니다. 승리한 시드 80273에서도 두 수치는 같았습니다. 패배한 쪽에서는 197.81초에 사도, 208.62초에 추적자가 나왔습니다. 승리한 쪽은 첫 사도가 224.96초에 나왔고 추적자는 나오지 않았습니다. 270초에 80297은 저글링 4기와 상대 탐사정 9기, 80273은 저글링 13기와 상대 탐사정 6기가 남았습니다. 다음 프로토스전 분석에서는 수정탑을 파괴한 뒤 180~270초의 증원과 후속 병력의 교전을 우선 확인합니다.
+
+테란전 7패 모두 첫 해병을 118초 안에 처치했습니다. 270~540초에 이 7경기에서 불곰에게 잃은 바퀴는 총 18기, 공성전차에게 잃은 바퀴는 총 3기였습니다. 첫 해병 이후 건설로봇과 후속 보병의 위치를 추적할 필요가 있습니다.
+
+저그전 두 패배는 시드 80209와 80260이었습니다. 둥지탑은 각각 391.79초와 478.57초에 완성됐지만 무탈리스크가 나오지 않았습니다. 저그전 34경기 전체에서 초반 가시 촉수 건설이 확인된 시드는 80209 한 건입니다. 이번 저그전 승수를 [광물 지대 방어 변경](2027-01-01-insane-scout.md)의 효과로 단정할 수 없습니다.
+
+Medium부터 CheatInsane까지 8단계의 승급을 모두 마쳤습니다. 이전 73승과 75승 기록은 해당 시도에 남겨 두었습니다. 통과 버전의 독립 100경기는 새 시드 754000~754099에 같은 상대 순서와 게임 조건을 사용하며 승급 이력과 분리합니다.
+
+리플레이 저장 시점에 승패가 미확정이던 17건을 엔진 로그와 대조해 17패 0무로 집계했습니다.
+
+승률이 80%보다 낮은 상대 종족은 테란 26/33, 프로토스 24/33입니다. 종족별 표본 수는 33~34경기입니다.
+
+<details>
+<summary>완료 순서별 누적 전적과 패배·무승부 시드</summary>
+
+| 누적 완료 | 승 | 패 | 무 | 승률 | 재시도 | 경과 시간 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 25 | 19 | 6 | 0 | 76.0% | 0 | 6분 8초 |
+| 50 | 39 | 11 | 0 | 78.0% | 0 | 11분 6초 |
+| 75 | 60 | 15 | 0 | 80.0% | 0 | 15분 55초 |
+| 100 | 82 | 18 | 0 | 82.0% | 0 | 20분 56초 |
+
+병렬로 실행해 경기 번호와 종료 순서가 다를 수 있습니다. 최종 표본에는 1~100번을 모두 포함합니다.
+
+- 테란전 패배 시드는 80202, 80208, 80220, 80229, 80253, 80265, 80283입니다.
+- 저그전 패배 시드는 80209, 80260입니다.
+- 프로토스전 패배 시드는 80204, 80207, 80210, 80225, 80231, 80234, 80267, 80270, 80297입니다.
 
 </details>

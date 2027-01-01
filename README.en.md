@@ -9,11 +9,11 @@ It uses Overlords and Zerglings to spot threats, adjusts resource gathering and 
 
 ## Current status
 
-**The bot has passed seven of eight stages against the built-in AI.** CheatInsane trial 2 ended with 75 wins, 25 losses and 0 draws. It needed 5 more wins to pass.
+**The bot has passed all eight stages against the built-in AI.** CheatInsane trial 3 ended with 82 wins, 18 losses and 0 draws. That clears the 80-win requirement.
 
 | Stage | W–L–D | Win rate | Terran | Zerg | Protoss | Tested revision |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| [CheatInsane](docs/reports/sc2-difficulty.md) | [75–25–0](data/reports/difficulty/s1/08-CheatInsane-01.json) | **75%** | 29/33 | 24/34 | 22/33 | [`e168228`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/e1682287e3cf32de96d654e755f0357a048f6ffa) |
+| [CheatInsane](docs/reports/sc2-difficulty.md) | [82–18–0](data/reports/difficulty/s1/08-CheatInsane-02.json) | **82%** | 26/33 | 32/34 | 24/33 | [`7f574b4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7f574b4bded302362b37994955a63c1e41abb524) |
 | [CheatMoney](docs/reports/2026-12-30-cheatmoney.md) | [89–11–0](data/reports/difficulty/s1/07-CheatMoney-00.json) | **89%** | 28/34 | 29/33 | 32/33 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
 | [CheatVision](docs/reports/2026-12-30-cheatvision.md) | [83–17–0](data/reports/difficulty/s1/06-CheatVision-01.json) | **83%** | 26/33 | 25/33 | 32/34 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
 
@@ -43,6 +43,8 @@ We also tested late-game Zerg production in three sets of 100 games on [`a2aef6b
 [Match analysis in Korean](docs/reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [Results by revision](data/reports/2026-12-30-cheatmoney-comparison.json)
 
 ### Recent changes
+
+[Gateway scouting and mineral line defense](docs/reports/2027-01-01-insane-scout.md) were tested on matched seeds. Wins rose from 32 to 43 in 48 Protoss games. In 32 Zerg games, the number of main bases destroyed before 340 seconds fell from six to three. Both versions won 18 games. [Roach Warren retries](docs/reports/2027-01-01-insane-recovery.md) were tested separately.
 
 We tested [reinforcements after a Pylon kill and Drone escorts](docs/reports/2027-01-01-insane-followup.md) on matched seeds. Wins rose from 21 to 25 in 32 Protoss games and from 17 to 18 in 24 Zerg games. [Earlier Zergling production](docs/reports/2027-01-01-insane-reinforcements.md) raised the win count from 11 to 16 in 20 Terran games.
 
