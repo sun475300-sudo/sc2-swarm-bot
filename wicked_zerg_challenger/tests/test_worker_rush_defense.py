@@ -40,6 +40,7 @@ class Unit:  # UnitCommand accepts only a class with this name
 class Bot:
     def __init__(self, drones=12, foes=12, foe_x=6.0, kind=U.PROBE, time=44.0):
         self.time = time
+        self.start_location = Point2((0.0, 0.0))
         self.townhalls = [Unit(1, U.HATCHERY, 0.0)]
         self.workers = [Unit(100 + i, U.DRONE, 5.0, i * 0.5) for i in range(drones)]
         self.enemy_units = [
@@ -134,6 +135,25 @@ def test_a_drone_on_its_way_to_build_keeps_its_order(health):
     system.on_step()
     assert builder.got == []
     assert fighter.got[-1][0] == "attack"
+
+
+def test_the_rush_is_still_seen_when_a_new_hatchery_is_listed_first():
+    """SC2 lists the bases in any order, and the order changes during the game."""
+    bot = Bot()
+    system = defence(bot)
+    bot.townhalls.insert(0, Unit(2, U.HATCHERY, 29.0))
+    system.on_step()
+    assert system.active
+    assert jobs(bot) == ["attack"] * 12
+
+
+def test_drones_mine_at_the_main_base_when_a_new_hatchery_is_listed_first():
+    bot = Bot()
+    system = defence(bot)
+    bot.townhalls.insert(0, Unit(2, U.HATCHERY, 29.0))
+    bot.enemy_units = []
+    system.on_step()
+    assert jobs(bot) == ["gather"] * 12
 
 
 def test_drones_go_back_to_mining_when_the_raiders_are_gone():

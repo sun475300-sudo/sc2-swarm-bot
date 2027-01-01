@@ -35,8 +35,16 @@ class WorkerRushDefense:
         self.active = False
         self._commanding = False
 
+    def _home(self):
+        """본진. 기지 목록의 순서는 경기 중에 바뀌므로 첫 번째 것을 쓰지 않는다."""
+        return min(
+            self.bot.townhalls,
+            key=lambda base: base.distance_to(self.bot.start_location),
+            default=None,
+        )
+
     def _raiders(self, radius):
-        home = self.bot.townhalls[0] if self.bot.townhalls else None
+        home = self._home()
         if home is None:
             return []
         return [
@@ -97,7 +105,7 @@ class WorkerRushDefense:
 
     def _mine(self, drone, raiders):
         """약한 일벌레는 적에게서 가장 먼 광물로 보낸다. 채광 중에는 유닛을 통과한다."""
-        home = self.bot.townhalls[0] if self.bot.townhalls else None
+        home = self._home()
         fields = [
             m for m in self.bot.mineral_field if home and m.distance_to(home) < 10
         ]
