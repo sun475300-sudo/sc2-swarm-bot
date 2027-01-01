@@ -242,3 +242,65 @@ def test_insane_rematches_reference_prior_samples_without_changing_the_gate():
         assert old["replay_sha256"] == source["replay_sha256"]
         assert old["result"] == source["result"]
         _check_additional_matches(pair, report["game_time_limit"], hashes)
+
+
+def _check_opening_games(sample, report, hashes):
+    rows = sample["games"]
+    assert sample["total_games"] == len(rows) == len({g["seed"] for g in rows})
+    assert sample["source_dirty"] is False and sample["errors"] == 0
+    assert re.fullmatch("[a-f0-9]{40}", sample["source_commit"])
+    counts = Counter(g["result"] for g in rows)
+    for code, key in (("WIN", "wins"), ("LOSS", "losses"), ("TIE", "ties")):
+        assert counts[code] == sample[key]
+    for number, row in enumerate(rows, 1):
+        assert row["number"] == number
+        assert row["replay_result"] in HEADERS[row["result"]]
+        assert 0 < row["game_seconds"] <= report["game_time_limit"] + 2
+        assert row["time_seconds"] > 0
+        assert datetime.fromisoformat(row["started_at"]) < datetime.fromisoformat(
+            row["finished_at"]
+        )
+        assert not {"replay_path", "report_path", "log", "error"} & row.keys()
+        digest = row["replay_sha256"]
+        assert re.fullmatch("[a-f0-9]{64}", digest) and digest not in hashes
+        hashes.add(digest)
+    return [(r["race"], r["seed"]) for r in rows]
+
+
+def test_opening_comparison_keeps_paired_seeds_out_of_promotion_and_campaign_totals():
+    report = _read(REPORTS / "2027-01-01-insane-opening.json")
+    assert report["evidence"] == "real_game"
+    assert report["record"] == "opening_comparison"
+    assert report["campaign"] is report["qualifying"] is False
+    assert "gate_passed" not in report
+    first = _read(REPORTS / "long-campaign/s1/001.json")
+    for key in (
+        "difficulty",
+        "map",
+        "opening",
+        "game_time_limit",
+        "game_step",
+        "train_mode",
+        "realtime",
+        "show_debug_overlay",
+    ):
+        assert report[key] == first[key]
+    hashes = {g["replay_sha256"] for g in first["games"]}
+    samples = {
+        key: _check_opening_games(block, report, hashes)
+        for key, block in report["samples"].items()
+    }
+    assert samples["pylon"] == samples["escort"]
+    assert len(samples["pylon"]) == 16 and len(samples["approach"]) == 8
+    assert set(samples["approach"]) <= set(samples["pylon"])
+    assert all(race == "Protoss" for race, _ in samples["pylon"])
+    assert samples["terran_baseline"] == [("Terran", n) for n in range(752000, 752016)]
+    prior = _read(REPORTS / "2027-01-01-insane-rematches.json")
+    terran_seeds = {
+        (p["race"], p["seed"]) for p in prior["pairs"] if p["race"] == "Terran"
+    }
+    assert len(samples["terran_rematch"]) == 4
+    assert set(samples["terran_rematch"]) <= terran_seeds
+    assert all(
+        not 80000 <= seed < 90000 for rows in samples.values() for _, seed in rows
+    )
