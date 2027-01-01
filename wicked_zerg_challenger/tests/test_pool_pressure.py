@@ -2738,3 +2738,57 @@ def test_escort_rejoins_pylon_attack_when_the_ling_wave_is_lost(bot):
     bot.units.append(ling)
     pressure._advance()
     drone.attack.assert_called_once_with(pylon)
+
+
+def command_center_contact(bot, kind=Unit.COMMANDCENTER):
+    pressure, worker, marine = flank_contact(bot, (40.52, 117.77))
+    worker.position = Point2((44.27, 125.15))
+    bot.time = 121.61
+    base = piece(209, kind)
+    base.is_visible = True
+    base.radius = 2.5
+    base.position = pressure.spawn
+    base.distance_to.side_effect = base.position.distance_to
+    bot.enemy_structures.append(base)
+    return pressure, worker, marine, base
+
+
+@pytest.mark.parametrize(
+    "kind", [Unit.COMMANDCENTER, Unit.ORBITALCOMMAND, Unit.PLANETARYFORTRESS]
+)
+def test_engaged_marine_rounding_a_visible_base_is_not_dropped_at_the_midline(bot, kind):
+    pressure, worker, marine, base = command_center_contact(bot, kind)
+    assert 6 < worker.distance_to(marine) < 10
+    assert worker.distance_to(marine) ** 2 > (
+        worker.distance_to(base) ** 2 + marine.distance_to(base) ** 2
+    )
+    pressure._advance()
+    worker.attack.assert_not_called()
+    assert pressure.intercepts[worker.tag] == marine.tag
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["hidden", "lifted", "depot", "far_edge", "lost", "moved", "different", "reaper"],
+)
+def test_approach_grace_is_limited_to_the_visible_command_center_fight(bot, change):
+    pressure, worker, marine, base = command_center_contact(bot)
+    if change == "hidden":
+        base.is_visible = False
+    elif change == "lifted":
+        base.is_flying = True
+    elif change == "depot":
+        base.type_id = Unit.SUPPLYDEPOT
+    elif change == "far_edge":
+        marine.position = pressure.spawn.towards(worker.position, -3)
+    elif change == "lost":
+        marine.is_visible = False
+    elif change == "moved":
+        marine.position = Point2((40.52, 116.75))
+    elif change == "different":
+        marine.tag += 1
+    elif change == "reaper":
+        marine.type_id = Unit.REAPER
+    pressure._advance()
+    worker.attack.assert_called_once_with(pressure.spawn)
+    assert worker.tag not in pressure.intercepts

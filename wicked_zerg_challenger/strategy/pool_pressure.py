@@ -489,8 +489,7 @@ class PoolPressure:
             and e.distance_to(self.spawn) < 35
         ]
 
-    @staticmethod
-    def _on_approach(unit, target, goal):
+    def _on_approach(self, unit, target, goal):
         remaining = unit.distance_to(goal)
         if remaining >= 12:
             return False
@@ -498,9 +497,23 @@ class PoolPressure:
         if chase <= remaining:
             return True
         offset = target.distance_to(goal)
-        # 목표 옆으로 움직인 해병은 놓치지 않되 목표 너머로 따라가지는 않는다.
-        return (
-            offset <= 6 and chase < 10 and chase**2 <= remaining**2 + offset**2
+        if offset > 6 or chase >= 10:
+            return False
+        # 사령부 중심을 가로지르는 선 너머로 해병이 이동한 거리를 진군 방향에 투영한다.
+        beyond = chase**2 - remaining**2 - offset**2
+        if beyond <= 0:
+            return True
+        if target.type_id != Unit.MARINE or not remaining:
+            return False
+        depth = beyond / (2 * remaining)
+        return any(
+            base.type_id
+            in {Unit.COMMANDCENTER, Unit.ORBITALCOMMAND, Unit.PLANETARYFORTRESS}
+            and base.is_visible
+            and not base.is_flying
+            and base.position == goal
+            and depth <= base.radius
+            for base in self.bot.enemy_structures
         )
 
     def _intercept(self, unit, defenders, goal):
