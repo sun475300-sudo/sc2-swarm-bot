@@ -1882,3 +1882,92 @@ async def test_overlord_can_still_start_while_waiting_for_spire_gas(bot):
     bot.supply_left = 0
     await pressure.on_step()
     bot.larva.first.train.assert_called_once_with(Unit.OVERLORD)
+
+
+def terran_entry(bot):
+    bot.enemy_race = Race.Terran
+    bot.time = 118
+    pressure = PoolPressure(bot)
+    pressure.attacking = True
+    pressure.escort_sent = True
+    drone = piece(101, Unit.DRONE, 95)
+    bot.workers.append(drone)
+    pressure.escorts.add(drone.tag)
+    ling = piece(102, Unit.ZERGLING, 92)
+    bot.units = Units([ling], bot)
+    pressure.deployed.add(ling.tag)
+    return pressure, drone, ling
+
+
+def frontline(bot, kind=Unit.MARINE, x=96):
+    defender = piece(210 + len(bot.enemy_units), kind, x)
+    defender.is_visible = True
+    defender.can_attack_ground = True
+    bot.enemy_units.append(defender)
+    return defender
+
+
+def test_terran_opening_engages_the_nearest_defender_instead_of_the_barracks(bot):
+    pressure, drone, ling = terran_entry(bot)
+    frontline(bot, Unit.SCV, 94)
+    near_drone = frontline(bot, x=96)
+    near_ling = frontline(bot, Unit.MARAUDER, x=91)
+    bot.enemy_structures.append(piece(350, Unit.BARRACKS, 99))
+    pressure._advance()
+    for unit, target in ((drone, near_drone), (ling, near_ling)):
+        unit.attack.assert_called_once_with(target)
+        unit.is_attacking = True
+        unit.order_target = target.tag
+    pressure._advance()
+    assert ling.attack.call_count == drone.attack.call_count == 1
+
+
+@pytest.mark.parametrize("change", ["gone", "hidden", "outside"])
+def test_terran_opening_never_chases_a_lost_or_distant_target(bot, change):
+    pressure, drone, ling = terran_entry(bot)
+    marine = frontline(bot)
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(marine)
+        unit.is_attacking = True
+        unit.order_target = marine.tag
+        unit.attack.reset_mock()
+    if change == "gone":
+        bot.enemy_units.clear()
+    elif change == "hidden":
+        marine.is_visible = False
+    else:
+        bot.enemy_units.clear()
+        frontline(bot, x=102)
+    bot.time += 1
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.parametrize(
+    "skip", ["worker", "far", "hidden", "air", "busy", "recovery", "stale", "ramp"]
+)
+def test_terran_interception_only_redirects_available_melee_units_in_contact(bot, skip):
+    pressure, drone, ling = terran_entry(bot)
+    marine = frontline(bot, x=112 if skip == "far" else 96)
+    if skip == "worker":
+        marine.type_id = Unit.SCV
+    elif skip == "hidden":
+        marine.is_visible = False
+    elif skip == "air":
+        marine.is_flying = True
+    elif skip == "busy":
+        bot.unit_tags_received_action.update([drone.tag, ling.tag])
+    elif skip == "recovery":
+        pressure.recovery.active = True
+    elif skip == "stale":
+        bot.time = 220
+    elif skip == "ramp":
+        pressure.spawn = Point2((160, 5))
+    pressure._advance()
+    for unit in (drone, ling):
+        if skip == "busy":
+            unit.attack.assert_not_called()
+        else:
+            unit.attack.assert_called_once_with(pressure.spawn)

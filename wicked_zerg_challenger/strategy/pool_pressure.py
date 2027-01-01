@@ -41,6 +41,7 @@ class PoolPressure:
         self.escort_health = {}
         self.defend_until = {}
         self.marine_until = 0
+        self.intercepts = {}
         self.spawn_cleared = False
         self.search_target = None
         self.search_index = 0
@@ -454,6 +455,38 @@ class PoolPressure:
                 return enemy
         return None
 
+    def _terran_defenders(self):
+        b = self.bot
+        if (
+            b.enemy_race != Race.Terran
+            or self.recovery.active
+            or self.spawn_cleared
+            or b.time >= self.ESCORT_REBUILD_AT
+        ):
+            return []
+        return [
+            e
+            for e in b.enemy_units
+            if e.is_visible
+            and not e.is_flying
+            and e.type_id in {Unit.MARINE, Unit.MARAUDER, Unit.REAPER}
+            and e.distance_to(self.spawn) < 35
+        ]
+
+    def _intercept(self, unit, defenders, goal):
+        previous = self.intercepts.pop(unit.tag, None)
+        if previous is None and not defenders:
+            return False
+        target = min(defenders, key=unit.distance_to, default=None)
+        if target and unit.distance_to(target) < 6:
+            if unit.order_target != target.tag and unit.attack(target) is False:
+                return False
+            self.intercepts[unit.tag] = target.tag
+            return True
+        if previous is not None and unit.order_target == previous:
+            return unit.attack(goal) is not False
+        return False
+
     def _advance(self):
         b = self.bot
         army = [w for w in b.workers if w.tag in self.escorts]
@@ -465,8 +498,11 @@ class PoolPressure:
         if not army:
             return
         goal = self._target()
+        defenders = self._terran_defenders()
         for unit in army:
             if unit.tag in b.unit_tags_received_action:
+                continue
+            if self._intercept(unit, defenders, goal):
                 continue
             if unit.is_attacking:
                 if (
