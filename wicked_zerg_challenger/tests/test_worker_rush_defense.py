@@ -3,6 +3,7 @@
 import inspect
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sc2.bot_ai import BotAI
@@ -23,6 +24,7 @@ class Unit:  # UnitCommand accepts only a class with this name
         self.health, self.shield = health, shield
         self.radius, self.ground_range = 0.375, 0.1
         self.is_attacking, self.order_target = False, None
+        self.orders = []
         self.got = []
 
     def distance_to(self, other):
@@ -108,6 +110,21 @@ def test_the_same_attack_order_is_not_repeated():
     drone.is_attacking, drone.order_target = True, drone.got[-1][1].tag
     system.on_step()
     assert len(drone.got) == 1
+
+
+@pytest.mark.parametrize("health", [40.0, 5.0], ids=["healthy", "weak"])
+def test_a_drone_on_its_way_to_build_keeps_its_order(health):
+    bot = Bot(drones=2)
+    builder, fighter = bot.workers
+    builder.health = health
+    builder.orders = [
+        SimpleNamespace(ability=SimpleNamespace(exact_id=A.ZERGBUILD_SPAWNINGPOOL))
+    ]
+    fighter.orders = [SimpleNamespace(ability=SimpleNamespace(exact_id=A.MOVE_MOVE))]
+    system = defence(bot)
+    system.on_step()
+    assert builder.got == []
+    assert fighter.got[-1][0] == "attack"
 
 
 def test_drones_go_back_to_mining_when_the_raiders_are_gone():

@@ -54,6 +54,8 @@ class WorkerRushDefense:
         self._commanding = True
         try:
             for drone in self.bot.workers:
+                if self._is_builder(drone):
+                    continue
                 if raiders and drone.health > self.WEAK_HEALTH:
                     self._fight(drone, raiders)
                 else:
@@ -69,6 +71,14 @@ class WorkerRushDefense:
             or self._commanding
             or action.unit.type_id != UnitTypeId.DRONE
             or action.ability not in STEERING
+        )
+
+    @staticmethod
+    def _is_builder(drone) -> bool:
+        """건물을 지으러 가는 일벌레에 새 명령을 내리면 건설이 취소된다."""
+        return any(
+            order.ability.exact_id.name.startswith("ZERGBUILD_")
+            for order in drone.orders
         )
 
     def _fight(self, drone, raiders):
