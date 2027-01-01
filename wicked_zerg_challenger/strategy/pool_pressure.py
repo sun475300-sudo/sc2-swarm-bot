@@ -6,6 +6,7 @@ from sc2.ids.buff_id import BuffId
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 from sc2.position import Point2
 
+from strategy.gateway_pressure import GatewayPressure
 from strategy.pressure_recovery import PressureRecovery
 from strategy.pressure_waves import PressureWaves
 
@@ -49,6 +50,7 @@ class PoolPressure:
         self.last_inject = {}
         self.recovery = PressureRecovery(bot)
         self.waves = PressureWaves(bot)
+        self.gateway = GatewayPressure()
 
     async def on_step(self) -> bool:
         """오프닝 중에는 생산과 진군을 함께 관리하고 이후 기존 관리자에게 넘긴다."""
@@ -536,8 +538,17 @@ class PoolPressure:
             return
         goal = self._target()
         defenders = self._terran_defenders()
+        self.gateway.observe(
+            b,
+            self.spawn,
+            b.enemy_race == Race.Protoss
+            and not self.recovery.active
+            and not self.spawn_cleared,
+        )
         for unit in army:
             if unit.tag in b.unit_tags_received_action:
+                continue
+            if self.gateway.direct(unit, self.spawn, goal):
                 continue
             if self._intercept(unit, defenders, goal):
                 continue

@@ -112,6 +112,7 @@ strategy/adaptive_build_order.py
 strategy/atlas_opening.py
 strategy/build_order_optimizer.py
 strategy/late_game_optimizer.py
+strategy/gateway_pressure.py
 strategy/pool_pressure.py
 strategy/pressure_recovery.py
 strategy/pressure_waves.py

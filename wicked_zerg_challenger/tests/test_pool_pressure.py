@@ -2418,3 +2418,165 @@ def test_an_unengaged_escort_does_not_start_a_long_flank_chase(bot):
     drone.order_target = None
     pressure._advance()
     drone.attack.assert_called_once_with(pressure.spawn)
+
+
+def gateway_entry(bot):
+    bot.enemy_race = Race.Protoss
+    bot.time = 122
+    pressure = PoolPressure(bot)
+    pressure.escort_sent = pressure.attacking = True
+    drone = piece(130, Unit.DRONE, 97)
+    bot.workers.append(drone)
+    pressure.escorts.add(drone.tag)
+    ling = piece(131, Unit.ZERGLING, 89)
+    bot.units = Units([ling], bot)
+    pressure.deployed.add(ling.tag)
+    base = piece(148, Unit.NEXUS, 100)
+    gate = piece(149, Unit.GATEWAY, 94)
+    pylon = piece(150, Unit.PYLON, 91)
+    for building in (base, gate, pylon):
+        building.is_visible = True
+        bot.enemy_structures.append(building)
+    return pressure, drone, ling, gate, pylon
+
+
+def test_first_wave_cuts_the_single_power_source_of_two_gateways(bot):
+    pressure, drone, ling, gate, pylon = gateway_entry(bot)
+    other = piece(159, Unit.PYLON, 106)
+    other.is_visible = True
+    other_gate = piece(160, Unit.GATEWAY, 109)
+    other_gate.is_visible = True
+    nearby = piece(161, Unit.GATEWAY, 92)
+    nearby.is_visible = True
+    bot.enemy_structures.extend([other, other_gate, nearby])
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(pylon)
+        unit.order_target = pylon.tag
+        unit.is_attacking = True
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(pylon)
+
+
+@pytest.mark.parametrize(
+    "skip",
+    [
+        "hidden",
+        "unknown",
+        "unready",
+        "no_gate",
+        "replacement",
+        "late",
+        "busy",
+        "recovery",
+        "other_race",
+        "cleared",
+    ],
+)
+def test_power_cut_does_not_override_normal_orders(bot, skip):
+    pressure, drone, ling, gate, pylon = gateway_entry(bot)
+    if skip == "hidden":
+        pylon.is_visible = False
+    elif skip == "unknown":
+        gate.is_visible = False
+    elif skip == "unready":
+        pylon.is_ready = False
+    elif skip == "no_gate":
+        gate.type_id = Unit.ASSIMILATOR
+    elif skip == "replacement":
+        backup = piece(159, Unit.PYLON, 93)
+        backup.is_visible = True
+        bot.enemy_structures.append(backup)
+    elif skip == "late":
+        bot.time = 141
+    elif skip == "busy":
+        bot.unit_tags_received_action.update([drone.tag, ling.tag])
+    elif skip == "recovery":
+        pressure.recovery.active = True
+    elif skip == "other_race":
+        bot.enemy_race = Race.Terran
+    elif skip == "cleared":
+        pressure.spawn_cleared = True
+    pressure._advance()
+    for unit in (drone, ling):
+        if skip == "busy":
+            unit.attack.assert_not_called()
+        else:
+            unit.attack.assert_called_once_with(pressure.spawn)
+        unit.move.assert_not_called()
+
+
+def test_power_cut_switches_back_to_the_base_after_target_loss(bot):
+    pressure, drone, ling, gate, pylon = gateway_entry(bot)
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(pylon)
+        unit.order_target = pylon.tag
+        unit.is_attacking = True
+        unit.attack.reset_mock()
+    pylon.is_visible = False
+    backup = piece(155, Unit.PYLON, 90)
+    backup.is_visible = True
+    bot.enemy_structures.append(backup)
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(pressure.spawn)
+
+
+def test_failed_power_cut_order_falls_back_to_normal_attack(bot):
+    pressure, drone, ling, gate, pylon = gateway_entry(bot)
+    ling.attack.side_effect = [False, True]
+    pressure._advance()
+    assert [call.args[0] for call in ling.attack.call_args_list] == [
+        pylon,
+        pressure.spawn,
+    ]
+    drone.attack.assert_called_once_with(pylon)
+
+
+def test_unseen_gateway_approach_ends_on_entering_the_base(bot):
+    pressure, drone, ling, _, _ = gateway_entry(bot)
+    bot.enemy_structures.clear()
+    ling.is_moving = False
+    pressure._advance()
+    ling.move.assert_called_once_with(pressure.spawn)
+    ling.attack.assert_not_called()
+    drone.attack.assert_called_once_with(pressure.spawn)
+    ling.is_moving = True
+    pressure._advance()
+    ling.move.assert_called_once_with(pressure.spawn)
+
+
+def test_gateway_target_never_takes_units_from_damaged_home(bot):
+    pressure, drone, ling, gate, pylon = gateway_entry(bot)
+    defender = piece(159, Unit.ZERGLING)
+    bot.units.append(defender)
+    enemy = ground_enemy(bot)
+    pressure._advance()
+    bot.townhalls.first.health -= 20
+    pressure._advance()
+    defender.attack.assert_called_once_with(enemy.position)
+    assert defender.tag not in pressure.deployed
+
+
+@pytest.mark.parametrize("change", ["backup", "gate_destroyed", "timeout"])
+def test_power_cut_ends_when_disabling_the_gateway_is_no_longer_possible(bot, change):
+    pressure, drone, ling, gate, pylon = gateway_entry(bot)
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(pylon)
+        unit.order_target = pylon.tag
+        unit.is_attacking = True
+        unit.attack.reset_mock()
+    if change == "backup":
+        backup = piece(155, Unit.PYLON, 93)
+        backup.is_visible = True
+        bot.enemy_structures.append(backup)
+    elif change == "gate_destroyed":
+        bot.enemy_structures.remove(gate)
+    else:
+        bot.time = 136
+    pressure._advance()
+    for unit in (drone, ling):
+        unit.attack.assert_called_once_with(pressure.spawn)
