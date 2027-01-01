@@ -2792,3 +2792,75 @@ def test_approach_grace_is_limited_to_the_visible_command_center_fight(bot, chan
     pressure._advance()
     worker.attack.assert_called_once_with(pressure.spawn)
     assert worker.tag not in pressure.intercepts
+
+
+def terran_first_wave(bot, supply):
+    bot.time = 109.3
+    bot.supply_left = supply
+    bot.larva = Units(bot.larva[:1], bot)
+    pressure = PoolPressure(bot)
+    pressure.escort_sent = True
+    pressure.attacking = True
+    pressure.deployed = set(range(50, 60))
+    return pressure
+
+
+@pytest.mark.parametrize("left", [1, 2])
+def test_terran_reinforcements_use_open_slots_before_another_overlord(bot, left):
+    pressure = terran_first_wave(bot, left)
+    bot.minerals = 75
+    pressure._train_larvae(pool_ready=True)
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+
+
+def test_last_terran_slot_is_spent_once_and_then_supply_recovers(bot):
+    larvae = bot.larva
+    pressure = terran_first_wave(bot, 1)
+    bot.larva = larvae
+    pressure._train_larvae(pool_ready=True)
+    larvae[0].train.assert_called_once_with(Unit.ZERGLING)
+    larvae[1].train.assert_called_once_with(Unit.OVERLORD)
+    assert not any(u.train.called for u in larvae[2:])
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "zerg",
+        "protoss",
+        "not_ready",
+        "no_escort",
+        "waiting",
+        "wiped",
+        "lost_overlord",
+        "blocked",
+        "recovery",
+        "cleared",
+        "late",
+    ],
+)
+def test_ordinary_supply_buffer_outside_the_first_terran_wave(bot, case):
+    pressure = terran_first_wave(bot, 2)
+    if case == "zerg":
+        bot.enemy_race = Race.Zerg
+    elif case == "protoss":
+        bot.enemy_race = Race.Protoss
+    elif case == "no_escort":
+        pressure.escort_sent = False
+    elif case == "waiting":
+        pressure.attacking = False
+    elif case == "wiped":
+        pressure.deployed.clear()
+    elif case == "lost_overlord":
+        bot.supply_cap = 14
+    elif case == "blocked":
+        bot.supply_left = 0
+    elif case == "recovery":
+        pressure.recovery.active = True
+        bot.supply_workers = pressure.recovery.WORKER_TARGET
+    elif case == "cleared":
+        pressure.spawn_cleared = True
+    elif case == "late":
+        bot.time = pressure.RECOVERY_AT
+    pressure._train_larvae(pool_ready=case != "not_ready")
+    bot.larva.first.train.assert_called_once_with(Unit.OVERLORD)

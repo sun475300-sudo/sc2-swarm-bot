@@ -212,9 +212,26 @@ class PoolPressure:
             return max(immediate, b.supply_workers + 1)
         return self.WORKER_TARGET
 
+    def _supply_buffer(self, pool_ready):
+        b = self.bot
+        # 첫 호위가 교전할 때는 남는 두 칸을 저글링 증원에 먼저 쓴다.
+        if (
+            pool_ready
+            and b.enemy_race == Race.Terran
+            and self.escort_sent
+            and self.attacking
+            and self.deployed
+            and not self.spawn_cleared
+            and not self.recovery.active
+            and b.time < self.RECOVERY_AT
+        ):
+            return 0
+        return 2
+
     def _train_larvae(self, pool_ready):
         b = self.bot
         supply = b.supply_left
+        buffer = self._supply_buffer(pool_ready)
         pending_overlords = b.already_pending(Unit.OVERLORD)
         workers = b.supply_workers + b.already_pending(Unit.DRONE)
         worker_target = self._worker_target()
@@ -239,7 +256,7 @@ class PoolPressure:
                     workers += 1
                     supply -= 1
                 continue
-            need_supply = supply <= 2 or b.supply_cap <= 14
+            need_supply = supply <= buffer or b.supply_cap <= 14
             if need_supply and not pending_overlords and b.supply_cap < 200:
                 if b.minerals < 100:
                     break
