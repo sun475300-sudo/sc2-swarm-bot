@@ -491,6 +491,7 @@ class CombatManager:
         if self._has_units(air_units):
             targets = self.bot.enemy_units.filter(
                 lambda u: u.type_id in {UnitTypeId.OBSERVER, UnitTypeId.OVERSEER}
+                and u.is_visible
             )
             if targets:
                 # * FIX: available_air 미정의 방지 - 잠금된 유닛 제외하여 사전 계산 *
@@ -722,6 +723,9 @@ class CombatManager:
             else set()
         )
 
+        available_air.difference_update(
+            getattr(self.bot, "unit_tags_received_action", ())
+        )
         for task_name, target, priority in tasks_to_execute:
             if task_name == "complete_destruction":
                 # * Complete Destruction: 모든 병력을 건물 파괴에 투입 (전투 없을 때)
@@ -772,28 +776,7 @@ class CombatManager:
                         available_air.discard(u.tag)
 
             elif task_name == "kill_squad":
-                # Kill Squad Execution
-                hunters = [
-                    u
-                    for u in air_units
-                    if u.tag in available_air
-                    and u.type_id in {UnitTypeId.CORRUPTOR, UnitTypeId.MUTALISK}
-                ]
-                if hunters:
-                    # 3마리만 할당 (과잉 대응 방지)
-                    squad = hunters[:3]
-                    for unit in squad:
-                        try:
-                            self.bot.do(unit.attack(target))
-                            available_air.discard(unit.tag)
-                        except AttributeError as e:
-                            self.logger.error(
-                                f"[CombatManager] Unit attack failed (AttributeError): {e}"
-                            )
-                        except Exception as e:
-                            self.logger.error(
-                                f"[CombatManager] Unexpected error in air unit attack: {e}"
-                            )
+                self._hunt_detector(air_units, available_air, target)
 
             elif task_name == "early_harass":
                 raiders = [
@@ -903,6 +886,47 @@ class CombatManager:
         if iteration % 50 == 0 and tasks_to_execute:
             active_tasks = [t[0] for t in tasks_to_execute]
             self.logger.info(f"[{int(game_time)}s] Active tasks: {active_tasks}")
+
+    def _hunt_detector(self, air_units, available, target):
+        cover = [
+            e
+            for group in (self.bot.enemy_units, self.bot.enemy_structures)
+            for e in group
+            if getattr(e, "can_attack_air", False) and e.is_visible and e.is_ready
+        ]
+        assigned = 0
+        for unit in air_units:
+            if unit.tag not in available or unit.type_id not in {
+                UnitTypeId.CORRUPTOR,
+                UnitTypeId.MUTALISK,
+            }:
+                continue
+            pursuing = unit.is_attacking and unit.order_target == target.tag
+            if unit.type_id == UnitTypeId.MUTALISK and self._covered_hunt(
+                unit, target, cover
+            ):
+                if pursuing and self.bot.townhalls:
+                    home = self.bot.townhalls.closest_to(unit)
+                    if self._issue_hunt_order(unit.move(home.position)):
+                        available.discard(unit.tag)
+                continue
+            if pursuing or self._issue_hunt_order(unit.attack(target)):
+                available.discard(unit.tag)
+                assigned += 1
+                if assigned == 3:
+                    break
+
+    @staticmethod
+    def _covered_hunt(unit, target, cover):
+        # 목표뿐 아니라 추격을 시작하는 위치도 대공 사거리 밖이어야 한다.
+        return any(
+            min(e.distance_to(unit), e.distance_to(target)) <= e.air_range + 2
+            for e in cover
+        )
+
+    def _issue_hunt_order(self, action):
+        accepted = action if isinstance(action, bool) else self.bot.do(action)
+        return accepted is not False
 
     def _raid_expansion(self, ground_army, available, position):
         candidates = [unit for unit in ground_army if unit.tag in available]

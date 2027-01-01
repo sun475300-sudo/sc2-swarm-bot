@@ -282,6 +282,135 @@ class TestHarassmentMission(unittest.IsolatedAsyncioTestCase):
         )
 
 
+class TestDetectorHunt(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot = FakeBot()
+        self.bot.time = 562.5
+        self.bot.unit_tags_received_action = set()
+        self.manager = CombatManager(self.bot)
+        self.manager.creep_denial = None
+        self.hunter = FakeUnit(101, UnitTypeId.MUTALISK, Point2((126, 41)), True)
+        self.bot.units.append(self.hunter)
+        self.air = FakeUnits([self.hunter])
+        self.target = FakeUnit(151, UnitTypeId.OVERSEER, Point2((132, 35)))
+        self.target.is_visible = True
+        self.bot.enemy_units.append(self.target)
+
+    async def dispatch(self):
+        await self.manager._execute_multitasking([], self.air, self.bot.enemy_units, 22)
+
+    def cover(self, kind=UnitTypeId.HYDRALISK, point=(131, 38)):
+        enemy = FakeUnit(175, kind, Point2(point), True)
+        enemy.is_visible = enemy.is_ready = True
+        enemy.can_attack_air = kind != UnitTypeId.ROACH
+        enemy.air_range = 5 if enemy.can_attack_air else 0
+        if kind == UnitTypeId.SPORECRAWLER:
+            self.bot.enemy_structures.append(enemy)
+        else:
+            self.bot.enemy_units.append(enemy)
+        return enemy
+
+    async def test_overseer_hunt_keeps_the_retreat_order_in_the_same_frame(self):
+        retreat = self.hunter.move(Point2((114, 38)))
+        self.bot.do(retreat)
+        self.bot.unit_tags_received_action.add(self.hunter.tag)
+        await self.dispatch()
+        self.assertEqual(self.bot.actions, [retreat])
+        self.bot.unit_tags_received_action.clear()
+        await self.dispatch()
+        self.assertEqual(self.bot.actions[-1], ("attack", 101, 151))
+
+    async def test_visible_hydralisk_cover_stops_a_lonely_mutalisk(self):
+        self.cover()
+        await self.dispatch()
+        self.assertFalse(self.bot.actions)
+
+    async def test_hunter_under_fire_does_not_chase_a_distant_detector(self):
+        self.cover(point=(124, 42))
+        await self.dispatch()
+        self.assertFalse(self.bot.actions)
+
+    async def test_ready_spore_at_the_destination_protects_the_overseer(self):
+        spore = self.cover(UnitTypeId.SPORECRAWLER, (134, 33))
+        await self.dispatch()
+        self.assertFalse(self.bot.actions)
+        spore.is_ready = False
+        await self.dispatch()
+        self.assertEqual(self.bot.actions, [("attack", 101, 151)])
+
+    async def test_hidden_detector_and_locked_corruptor_do_not_get_an_order(self):
+        self.target.is_visible = False
+        await self.dispatch()
+        self.assertFalse(self.bot.actions)
+        self.target.is_visible = True
+        self.hunter.type_id = UnitTypeId.CORRUPTOR
+        self.bot.harassment_coordinator = SimpleNamespace(locked_units={101})
+        await self.dispatch()
+        self.assertFalse(self.bot.actions)
+
+    async def test_hidden_or_distant_anti_air_and_roaches_allow_the_hunt(self):
+        self.cover().is_visible = False
+        self.cover(point=(140, 18))
+        self.cover(UnitTypeId.ROACH)
+        await self.dispatch()
+        self.assertEqual(self.bot.actions, [("attack", 101, 151)])
+
+    async def test_new_cover_breaks_an_active_chase_but_keeps_unrelated_orders(self):
+        self.hunter.is_attacking = True
+        self.hunter.order_target = self.target.tag
+        self.cover()
+        await self.dispatch()
+        self.assertEqual(self.bot.actions, [("move", 101, self.bot.start_location)])
+        self.bot.actions.clear()
+        self.hunter.order_target = 175
+        await self.dispatch()
+        self.assertFalse(self.bot.actions)
+
+    async def test_air_harassment_also_keeps_an_earlier_retreat_order(self):
+        self.air.extend(
+            FakeUnit(tag, UnitTypeId.MUTALISK, Point2((126, 41)))
+            for tag in range(102, 106)
+        )
+        self.bot.unit_tags_received_action.add(self.hunter.tag)
+        self.manager._find_harass_target = lambda: self.target.position
+        self.manager._handle_air_combat = AsyncMock()
+        await self.dispatch()
+        self.manager._handle_air_combat.assert_awaited_once_with(
+            self.air[1:], self.bot.enemy_units, 22
+        )
+        self.assertFalse(self.bot.actions)
+
+    async def test_rejected_order_leaves_room_for_another_hunter(self):
+        self.manager._find_harass_target = lambda: None
+        self.hunter.attack = lambda target: False
+        self.air.extend(
+            FakeUnit(tag, UnitTypeId.CORRUPTOR, Point2((126, 41)))
+            for tag in range(102, 106)
+        )
+        await self.dispatch()
+        self.assertEqual(
+            self.bot.actions, [("attack", tag, 151) for tag in (102, 103, 104)]
+        )
+
+    async def test_a_boolean_success_is_not_submitted_as_another_command(self):
+        self.hunter.attack = lambda target: True
+        await self.dispatch()
+        self.assertFalse(self.bot.actions)
+
+    async def test_free_hunters_fill_the_three_slots_without_reissuing_orders(self):
+        self.manager._find_harass_target = lambda: None
+        self.target.type_id = UnitTypeId.OBSERVER
+        self.bot.unit_tags_received_action.add(self.hunter.tag)
+        for tag in range(102, 107):
+            self.air.append(FakeUnit(tag, UnitTypeId.CORRUPTOR, Point2((126, 41))))
+        self.air[1].is_attacking = True
+        self.air[1].order_target = self.target.tag
+        await self.dispatch()
+        self.assertEqual(
+            self.bot.actions, [("attack", 103, 151), ("attack", 104, 151)]
+        )
+
+
 class TestExpansionRaid(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.bot = FakeBot()
