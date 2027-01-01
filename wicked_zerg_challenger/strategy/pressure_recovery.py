@@ -3,6 +3,7 @@
 from sc2.data import Race
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 
+from local_training.production.air_tech import lair_ready, spire_started, start_lair
 from local_training.production.expansion_manager import can_start_extractor
 
 
@@ -14,6 +15,7 @@ class PressureRecovery:
     def __init__(self, bot):
         self.bot = bot
         self.active = False
+        self._reset_budget()
         self.ling_swarm = False
         self.contact_losses = 0
         self.previous = set()
@@ -161,3 +163,60 @@ class PressureRecovery:
             random_alternative=False,
             placement_step=1,
         )
+
+    async def air_transition(self, home, protected, wait):
+        """저그전의 첫 수비대가 갖춰지면 바퀴에 쓰던 가스로 대공 기술을 준비한다."""
+        b = self.bot
+        self.reserve_gas = False
+        if not protected or spire_started(b):
+            self._reset_budget()
+            return False
+
+        ready = lair_ready(b)
+        morphing = (
+            b.already_pending(Unit.LAIR)
+            or b.structures(Unit.LAIR).exists
+            or b.structures(Unit.HIVE).exists
+        )
+        if ready and b.can_afford(Unit.SPIRE):
+            self._reset_budget()
+            return await b.build(
+                Unit.SPIRE,
+                near=home.position.towards(b.game_info.map_center, 5),
+                random_alternative=False,
+                placement_step=1,
+            )
+        if not ready and not morphing:
+            if not home.is_idle or home.tag in b.unit_tags_received_action:
+                self._reset_budget()
+                return False
+            if b.can_afford(Unit.LAIR):
+                self._reset_budget()
+                return start_lair(b)
+
+        goal = 200 if ready or morphing else 100
+        return self._save_for_tech(goal, wait, morphing and not ready)
+
+    def _reset_budget(self):
+        self.minerals_since = None
+        self.gas_since = None
+        self.reserve_gas = False
+
+    def _save_for_tech(self, goal, wait, morphing):
+        b = self.bot
+        if not any(
+            gas.assigned_harvesters >= 2 for gas in b.structures(Unit.EXTRACTOR).ready
+        ):
+            self._reset_budget()
+            return False
+        if self.gas_since is None:
+            self.gas_since = b.time
+        self.reserve_gas = b.time - self.gas_since < 3 * wait
+        # 가스가 한 기 분량 넘게 부족하면 저글링과 대군주는 계속 생산한다.
+        if b.vespene < goal - 25 or morphing:
+            self.minerals_since = None
+            return False
+        if self.minerals_since is None:
+            self.minerals_since = b.time
+        self.reserve_gas &= b.time - self.minerals_since < wait
+        return self.reserve_gas

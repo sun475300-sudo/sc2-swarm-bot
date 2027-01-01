@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sc2.data import Race
+from sc2.ids.ability_id import AbilityId
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 from sc2.position import Point2
 from sc2.units import Units
@@ -1748,3 +1749,136 @@ def test_screen_uses_larvae_after_roaches_are_safe_without_spending_the_last_gua
     bot.units = Units(bot.units[:3], bot)
     pressure._train_larvae(True)
     bot.larva.first.train.assert_called_once_with(Unit.ROACH)
+
+
+def guarded_zerg_base(bot):
+    pressure = saturated_home(bot)
+    bot.enemy_race = Race.Zerg
+    bot.townhalls.first.is_idle = True
+    bot.townhalls.first.return_value = True
+    bot.structures.append(bot.townhalls.first)
+    bot.units.append(piece(505, Unit.QUEEN))
+    bot.minerals = 195
+    bot.vespene = 153
+    bot.can_afford.side_effect = lambda kind: {
+        Unit.LAIR: bot.minerals >= 150 and bot.vespene >= 100,
+        Unit.SPIRE: bot.minerals >= 200 and bot.vespene >= 200,
+    }.get(kind, True)
+    return pressure
+
+
+@pytest.mark.asyncio
+async def test_recovered_zerg_uses_safe_income_before_it_goes_into_more_roaches(bot):
+    pressure = guarded_zerg_base(bot)
+    await pressure.on_step()
+    bot.townhalls.first.assert_called_once_with(
+        AbilityId.UPGRADETOLAIR_LAIR, subtract_cost=True
+    )
+    assert not any(larva.train.called for larva in bot.larva)
+
+    bot.time += 1
+    bot.vespene = 53
+    bot.minerals = 70
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.LAIR)
+    bot.can_afford.side_effect = lambda kind: kind == Unit.ZERGLING
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+    bot.build.assert_not_awaited()
+    assert bot.townhalls.first.call_count == 1
+
+    bot.time += 61
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.already_pending.side_effect = None
+    bot.can_afford.side_effect = None
+    bot.vespene = 205
+    bot.minerals = 220
+    await pressure.on_step()
+    assert bot.build.await_args.args == (Unit.SPIRE,)
+    assert bot.build.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "block",
+    ["damage", "nearby", "workers", "deployed", "queen", "busy", "rejected", "gas"],
+)
+async def test_zerg_lair_never_stalls_defense_or_an_unready_economy(bot, block):
+    pressure = guarded_zerg_base(bot)
+    home = bot.townhalls.first
+    if block == "damage":
+        pressure.base_health[home.tag] = home.health + 12
+    elif block == "nearby":
+        ground_enemy(bot)
+    elif block == "workers":
+        bot.supply_workers -= 1
+    elif block == "deployed":
+        pressure.deployed.add(90)
+    elif block == "queen":
+        home.is_idle = False
+    elif block == "busy":
+        bot.unit_tags_received_action.add(home.tag)
+    elif block == "rejected":
+        home.return_value = False
+    else:
+        bot.vespene = 35
+        bot.structures(Unit.EXTRACTOR).first.assigned_harvesters = 0
+    await pressure.on_step()
+    assert home.call_count == int(block == "rejected")
+    assert any(larva.train.called for larva in bot.larva)
+    bot.build.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "block", ["pending", "greater", "defending", "failed", "gas", "deadline"]
+)
+async def test_zerg_spire_budget_has_an_exit_and_respects_real_orders(bot, block):
+    pressure = guarded_zerg_base(bot)
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.minerals = 201
+    bot.vespene = 205
+    if block == "pending":
+        bot.already_pending.side_effect = lambda kind: int(kind == Unit.SPIRE)
+    elif block == "greater":
+        bot.structures.append(piece(507, Unit.GREATERSPIRE))
+    elif block == "defending":
+        enemy = ground_enemy(bot)
+        pressure.base_health[bot.townhalls.first.tag] = bot.townhalls.first.health + 9
+    elif block == "failed":
+        bot.build.return_value = False
+    elif block == "gas":
+        bot.vespene = 170
+        bot.structures(Unit.EXTRACTOR).first.assigned_harvesters = 0
+    else:
+        bot.minerals = 150
+        await pressure.on_step()
+        assert not any(larva.train.called for larva in bot.larva)
+        bot.time += pressure.MAX_WAIT
+    await pressure.on_step()
+    assert bot.build.await_count == int(block == "failed")
+    bot.larva.first.train.assert_called_once_with(Unit.ROACH)
+    if block == "defending":
+        for roach in bot.units(Unit.ROACH):
+            roach.attack.assert_called_once_with(enemy.position)
+
+
+@pytest.mark.asyncio
+async def test_stalled_zerg_gas_cannot_disable_roaches_permanently(bot):
+    pressure = guarded_zerg_base(bot)
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.vespene = 100
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.ZERGLING)
+    bot.larva.first.train.reset_mock()
+    bot.time += 3 * pressure.MAX_WAIT
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.ROACH)
+
+
+@pytest.mark.asyncio
+async def test_overlord_can_still_start_while_waiting_for_spire_gas(bot):
+    pressure = guarded_zerg_base(bot)
+    bot.townhalls.first.type_id = Unit.LAIR
+    bot.supply_left = 0
+    await pressure.on_step()
+    bot.larva.first.train.assert_called_once_with(Unit.OVERLORD)

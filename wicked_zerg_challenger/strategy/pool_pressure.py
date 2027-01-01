@@ -99,6 +99,10 @@ class PoolPressure:
         if pool_ready and self.recovery.active:
             if await self.recovery.prepare(home, self.escorts):
                 return
+            if b.enemy_race == Race.Zerg and await self.recovery.air_transition(
+                home, self._safe_recovery_budget(home), self.MAX_WAIT
+            ):
+                return
             if b.enemy_race == Race.Terran and b.townhalls.amount == 1:
                 if not await self._reserve_natural(home):
                     self._train_larvae(pool_ready)
@@ -114,7 +118,7 @@ class PoolPressure:
         ):
             await b.expand_now()
 
-    def _can_save_for_natural(self, home):
+    def _safe_recovery_budget(self, home):
         b = self.bot
         # 추출장 안의 일벌레도 보급량에 포함된다. 살아 있는 호위만 제외한다.
         home_workers = b.supply_workers - len(b.workers.tags & self.escorts)
@@ -152,7 +156,7 @@ class PoolPressure:
 
     async def _reserve_natural(self, home):
         b = self.bot
-        if not self._can_save_for_natural(home):
+        if not self._safe_recovery_budget(home):
             self.natural_since = None
             return False
         # 광물을 모으던 중 같은 바퀴들이 증원으로 출발하면 다음 프레임에 저축이 끊긴다.
@@ -234,7 +238,10 @@ class PoolPressure:
                 continue
             if not pool_ready or supply < 1:
                 break
-            if can_guard and (guards < self.HOME_GUARDS or screen <= 0):
+            if can_guard and (
+                guards < self.HOME_GUARDS
+                or (screen <= 0 and not self.recovery.reserve_gas)
+            ):
                 if not self._train(larva, Unit.ROACH):
                     break
                 supply -= 2
