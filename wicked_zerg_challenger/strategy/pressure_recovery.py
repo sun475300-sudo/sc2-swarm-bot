@@ -24,6 +24,8 @@ class PressureRecovery:
         self.spire_retry_until = 0
         self.first_muta = None
         self.spire_builder = None
+        self.warren_builder = None
+        self.blocked_warren_builder = None
         self._reset_budget()
         self.ling_swarm = False
         self.contact_losses = 0
@@ -137,6 +139,7 @@ class PressureRecovery:
     async def prepare(self, home, escorts):
         """건설을 명령했거나 건설비를 모으는 동안만 애벌레 지출을 미룬다."""
         b = self.bot
+        self._observe_warren_order()
         if self._home_workers(escorts) < self.MIN_MINERS + 3:
             return False
         miners = self._miners(escorts)
@@ -164,14 +167,47 @@ class PressureRecovery:
             return False
         if not b.can_afford(Unit.ROACHWARREN):
             return True
-        position = home.position.towards(b.game_info.map_center, 6)
-        return await b.build(
+        return await self._order_warren(home, escorts, miners)
+
+    def _observe_warren_order(self):
+        b = self.bot
+        if self.warren_builder is None and self.blocked_warren_builder is None:
+            return
+        if b.structures(Unit.ROACHWARREN):
+            self.warren_builder = self.blocked_warren_builder = None
+        elif self.warren_builder is not None and not b.already_pending(
+            Unit.ROACHWARREN
+        ):
+            failed = self._release_unreachable(
+                self.warren_builder, Unit.ROACHWARREN, AbilityId.ZERGBUILD_ROACHWARREN
+            )
+            if failed is not None:
+                self.warren_builder = None
+                self.blocked_warren_builder = failed
+
+    async def _order_warren(self, home, escorts, miners):
+        b = self.bot
+        near = home.position.towards(b.game_info.map_center, 6)
+        blocked = self.blocked_warren_builder
+        if blocked is None:
+            builder = min(miners, key=lambda w: w.distance_to(near))
+        else:
+            near = self._alternate_site(home, near)
+            builder = self._replacement_builder(home, near, escorts | {blocked})
+            if builder is None:
+                return False
+        ordered = await b.build(
             Unit.ROACHWARREN,
-            near=position,
-            build_worker=min(miners, key=lambda w: w.distance_to(position)),
+            near=near,
+            build_worker=builder,
             random_alternative=False,
             placement_step=1,
         )
+        if ordered:
+            # 대체 경로도 막히면 일반 건설 예약 시간이 지난 뒤 다시 판단한다.
+            self.blocked_warren_builder = None
+            self.warren_builder = (b.time, builder.tag) if blocked is None else None
+        return ordered
 
     def air_work_remaining(self):
         b = self.bot
@@ -182,24 +218,28 @@ class PressureRecovery:
             return self.first_muta.needed(b)
         return b.time < self.spire_retry_until and not spire_started(b)
 
-    def _release_unreachable_spire(self):
+    def _release_unreachable(self, order, structure, ability):
         b = self.bot
-        if self.spire_builder is None:
+        if order is None:
             return None
-        issued_at, worker = self.spire_builder
-        self.spire_builder = None
+        issued_at, worker = order
         reservations = getattr(b, "build_reservations", {})
-        if reservations.get(Unit.SPIRE) != issued_at:
+        if reservations.get(structure) != issued_at:
             return None
         for error in getattr(b.state, "action_errors", ()):
             if (
                 error.unit_tag == worker
-                and error.ability_id == AbilityId.ZERGBUILD_SPIRE.value
+                and error.ability_id == ability.value
                 and error.result == ActionResult.CouldntReachTarget.value
             ):
-                del reservations[Unit.SPIRE]
+                del reservations[structure]
                 return worker
         return None
+
+    @staticmethod
+    def _alternate_site(home, near):
+        x, y = near - home.position
+        return home.position.offset((y, -x))
 
     def _replacement_builder(self, home, near, excluded):
         workers = (w for w in self._miners(excluded) if w.distance_to(home) < 13)
@@ -212,9 +252,11 @@ class PressureRecovery:
         retry = b.time < self.spire_retry_until
         if retry:
             # 실제 경로 실패만 예약을 풀고, 이동 경로 옆을 한 번 더 확인한다.
-            blocked = self._release_unreachable_spire()
-            x, y = near - home.position
-            near = home.position.offset((y, -x))
+            blocked = self._release_unreachable(
+                self.spire_builder, Unit.SPIRE, AbilityId.ZERGBUILD_SPIRE
+            )
+            self.spire_builder = None
+            near = self._alternate_site(home, near)
             self.spire_retry_until = 0
             if blocked is not None:
                 builder = self._replacement_builder(home, near, escorts | {blocked})

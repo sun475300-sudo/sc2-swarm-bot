@@ -3170,3 +3170,106 @@ def test_a_ling_pack_without_a_confirmed_hit_does_not_redirect_the_wave(bot, sit
     pressure._advance()
     for ling in wave:
         ling.attack.assert_not_called()
+
+
+async def en_route_warren(bot):
+    from sc2.data import ActionResult
+
+    from local_training.production_resilience import ProductionResilience
+
+    bot.enemy_race = Race.Zerg
+    recovery = recovery_army(bot).recovery
+    bot.structures.pop()
+    bot.structures.append(piece(491, Unit.EXTRACTOR, 7))
+    bot.time = 152.68
+    build = bot.build
+    ProductionResilience(bot)
+    home = bot.townhalls.first
+    assert await recovery.prepare(home, set())
+    order = build.await_args.kwargs
+    assert bot.build_reservations == {Unit.ROACHWARREN: bot.time}
+    bot.time = 155.89
+    bot.already_pending.side_effect = lambda kind: int(kind == Unit.ROACHWARREN)
+    assert not await recovery.prepare(home, set())
+    build.assert_awaited_once()
+    bot.time = 156.96
+    bot.already_pending.side_effect = None
+    bot.state.action_errors = [
+        SimpleNamespace(
+            unit_tag=order["build_worker"].tag,
+            ability_id=AbilityId.ZERGBUILD_ROACHWARREN.value,
+            result=ActionResult.CouldntReachTarget.value,
+        )
+    ]
+    return recovery, build, order
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delay", ["none", "minerals", "workers"])
+async def test_unreachable_warren_retries_once_on_a_different_path(bot, delay):
+    recovery, build, first = await en_route_warren(bot)
+    home = bot.townhalls.first
+    error = bot.state.action_errors[0]
+    if delay != "none":
+        if delay == "minerals":
+            bot.can_afford.return_value = False
+        else:
+            bot.unit_tags_received_action = bot.workers.tags - {
+                first["build_worker"].tag
+            }
+        await recovery.prepare(home, set())
+        build.assert_awaited_once()
+        bot.state.action_errors.clear()
+        bot.can_afford.return_value = True
+        bot.unit_tags_received_action.clear()
+        bot.time += 2
+    assert await recovery.prepare(home, set())
+    assert build.await_count == 2
+    assert build.await_args.args == (Unit.ROACHWARREN,)
+    second = build.await_args.kwargs
+    assert first["build_worker"].tag != second["build_worker"].tag
+    assert first["near"].distance_to(second["near"]) > 3
+    assert bot.build_reservations == {Unit.ROACHWARREN: bot.time}
+    error.unit_tag = second["build_worker"].tag
+    bot.state.action_errors = [error]
+    retry_at = bot.time
+    bot.time += 3
+    assert not await recovery.prepare(home, set())
+    assert bot.build_reservations == {Unit.ROACHWARREN: retry_at}
+    assert build.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "other_worker",
+        "other_order",
+        "unrelated_error",
+        "pending",
+        "building",
+        "newer",
+        "silent",
+    ],
+)
+async def test_unconfirmed_warren_failure_does_not_release_a_reservation(bot, case):
+    recovery, build, _ = await en_route_warren(bot)
+    error = bot.state.action_errors[0]
+    if case == "other_worker":
+        error.unit_tag += 1
+    elif case == "other_order":
+        error.ability_id = AbilityId.ZERGBUILD_SPIRE.value
+    elif case == "unrelated_error":
+        error.result = 0
+    elif case == "pending":
+        bot.already_pending.side_effect = lambda kind: int(kind == Unit.ROACHWARREN)
+    elif case == "building":
+        bot.structures.append(piece(502, Unit.ROACHWARREN))
+    elif case == "newer":
+        bot.build_reservations[Unit.ROACHWARREN] = 155
+    else:
+        bot.state.action_errors.clear()
+    prior = bot.build_reservations.copy()
+    assert not await recovery.prepare(bot.townhalls.first, set())
+    build.assert_awaited_once()
+    assert bot.build_reservations == prior
