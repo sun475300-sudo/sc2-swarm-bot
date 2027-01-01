@@ -461,3 +461,78 @@ def test_warren_rematches_include_failed_orders_and_unchanged_controls():
             assert len(b["warren_orders"]) <= 1
     changed = [r["seed"] for r in after["games"] if r["changed_warren_site"]]
     assert changed == [100244]
+
+
+def _scout_seeds(previous):
+    protoss = previous["protoss"]["after"]["games"]
+    zerg = previous["zerg"]["after"]["games"]
+    return {
+        "Protoss": sorted([g["seed"] for g in protoss] + list(range(758000, 758016))),
+        "Zerg": sorted(
+            [g["seed"] for g in zerg if g["seed"] < 756000]
+            + [100166, 100181, 100190, 100244, 100304, 100331, 756003, 756014]
+            + list(range(757000, 757016))
+        ),
+    }
+
+
+def _check_scout_metrics(row):
+    _check_followup_metrics(row)
+    end = row["game_seconds"] + 0.01
+    if row["race"] == "Protoss":
+        assert 0 <= row["roaches_lost_270_540"] <= row["roaches_born_by_540"]
+        first = row["initial_pylon_lost_by_260"]
+        assert first is None or 0 < first <= min(260, end)
+        return
+    start = row["early_spine_started"]
+    complete = row["early_spine_completed"]
+    assert start is None or 0 < start <= min(220, end)
+    if complete is not None:
+        assert start is not None and start < complete <= end
+    main = row["main_lost_by_340"]
+    assert main is None or 0 < main <= min(340, end)
+    if row["first_muta"] is None:
+        assert row["first_muta_death"] is row["first_muta_killer"] is None
+        assert row["first_muta_kills"] == 0
+    elif row["first_muta_death"] is not None:
+        assert row["first_muta"] <= row["first_muta_death"] <= end
+    assert (
+        0
+        <= row["drones_lost_to_banelings_180_270"]
+        <= row["drones_lost_to_banelings_180_340"]
+        <= row["drones_lost_180_340"]
+    )
+
+
+def test_scout_and_spine_comparison_keeps_same_opponents_and_separate_new_seeds():
+    report = _read(REPORTS / "2027-01-01-insane-scout.json")
+    previous = _read(REPORTS / "2027-01-01-insane-followup.json")
+    assert report["record"] == "gateway_scout_and_mineral_defense"
+    assert "gate_passed" not in report
+    for key, value in previous.items():
+        if key not in {"samples", "record"}:
+            assert report[key] == value
+
+    samples = report["samples"]
+    assert set(samples) == {"protoss", "zerg"}
+    protoss = samples["protoss"]
+    zerg = samples["zerg"]
+    assert protoss["after"]["source_commit"] == zerg["before"]["source_commit"]
+    expected = _scout_seeds(previous["samples"])
+    hashes = {
+        r["replay_sha256"]
+        for group in previous["samples"].values()
+        for side in group.values()
+        for r in side["games"]
+    }
+    for race, seeds in expected.items():
+        block = samples[race.lower()]
+        assert block["before"]["source_commit"] != block["after"]["source_commit"]
+        for group in block.values():
+            assert _check_opening_games(group, report, hashes) == [
+                (race, n) for n in seeds
+            ]
+            for row in group["games"]:
+                _check_scout_metrics(row)
+    assert not any(r["early_spine_started"] for r in zerg["before"]["games"])
+    assert any(r["early_spine_completed"] for r in zerg["after"]["games"])
