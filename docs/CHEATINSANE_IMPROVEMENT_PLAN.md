@@ -6,6 +6,8 @@
 
 ## 실행 현황
 
+[승급 이후 계획](CHEATINSANE_AFTER_PROMOTION.md)에서 두 표본의 패배를 분석하고, 새 200경기의 시드와 개발 목표를 정했습니다.
+
 - **8단계 통과.** CheatInsane 정식 시도별 100경기 결과는 [73승](../data/reports/difficulty/s1/08-CheatInsane-00.json) → [75승](../data/reports/difficulty/s1/08-CheatInsane-01.json) → [82승](../data/reports/difficulty/s1/08-CheatInsane-02.json)임. [최근 버전 `7f574b4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/7f574b4bded302362b37994955a63c1e41abb524)에서 82승 18패 0무를 기록함. 같은 버전의 [독립 검증](reports/2027-01-01-insane-confirmation.md)은 시드 754000~754099에서 83승 16패 1무를 기록함.
 - 개발용 비교에서 [관문 접근 경로를 바꾼 48쌍](reports/2027-01-01-insane-scout.md)은 32승에서 43승으로 늘었음. 저그전 32쌍은 340초 전 본진 파괴가 6건에서 3건으로 줄었으나 두 버전 모두 18승이었음.
 - [장기 검증](reports/cheatinsane-campaign.md)은 같은 버전으로 100경기씩 재개함. 아래 표와 소요 시간은 계획을 세울 때의 수치로 보존함. 최신 완료 수와 실측 시간은 장기 검증 문서에서 확인함.

@@ -26,7 +26,7 @@
 
 ## 남은 일
 
-[정식 3차](data/reports/difficulty/s1/08-CheatInsane-02.json)와 [독립 100경기](docs/reports/2027-01-01-insane-confirmation.md)는 시드가 다릅니다. 승급 이력과 장기 검증 버전을 고정하고, 다음 전략 변경은 개발용 표본에서 패인과 대조군을 먼저 확인합니다.
+[정식 3차](data/reports/difficulty/s1/08-CheatInsane-02.json)와 [독립 100경기](docs/reports/2027-01-01-insane-confirmation.md)는 시드가 다릅니다. 승급 이력과 장기 검증 버전을 고정하고, 다음 전략 변경은 개발용 표본에서 패인과 대조군을 먼저 확인합니다. [후속 개발 목표](docs/CHEATINSANE_AFTER_PROMOTION.md)는 같은 개선본으로 새 100경기 두 묶음에서 각각 80승 이상, 합계 170승 이상입니다.
 
 | 순서 | 할 일 | 확인 방법 |
 | --- | --- | --- |

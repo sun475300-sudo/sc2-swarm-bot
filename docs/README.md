@@ -9,6 +9,7 @@
 | 중간 난이도부터 100경기씩 검증하기 | [8단계 시험 계획과 승급 기준](SC2_DIFFICULTY_PLAN.md) · [시작과 재개](#난이도별-100경기-검증) · [실제 결과](reports/sc2-difficulty.md) |
 | CheatInsane 80승 검증 절차 | [종족별 개선 순서, 같은 시드 비교와 정식 승급 절차](CHEATINSANE_IMPROVEMENT_PLAN.md) · [우선순위와 후속 과제](../ROADMAP.md#남은-일) |
 | CheatInsane 승급 버전 재검증 | [새 시드 100경기](reports/2027-01-01-insane-confirmation.md) · [경기별 자료](../data/reports/2027-01-01-insane-confirmation.json) |
+| CheatInsane 승급 후 개선 | [패배 34건 분석과 새 200경기 사전 배정](CHEATINSANE_AFTER_PROMOTION.md) |
 | CheatInsane 1만 경기 장기 검증 | [누적 기록과 시간 예측](reports/cheatinsane-campaign.md) · [첫 구간의 패인](reports/2027-01-01-cheatinsane.md) · [실행과 재개](SC2_LONG_CAMPAIGN.md) · [경기별 결과와 리플레이 해시](../data/reports/long-campaign/s1/) |
 | 관문 정찰과 저그전 광물 지대 방어 | [80쌍의 재대전](reports/2027-01-01-insane-scout.md) · [160경기 비교 자료](../data/reports/2027-01-01-insane-scout.json) |
 | 바퀴 소굴의 건설 실패와 재시도 | [건설 지연 원인과 첫 바퀴 생산](reports/2027-01-01-insane-recovery.md) · [8쌍의 재대전 자료](../data/reports/2027-01-01-insane-recovery.json) |
