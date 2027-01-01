@@ -23,9 +23,9 @@ Each race column shows wins out of games played. Each evaluation used one fixed 
 
 ### CheatInsane long-term evaluation
 
-**400 / 10,000 real games** · 214 wins, 186 losses, 0 draws · 53.50% wins · 0 errors · 0 interruptions
+**500 / 10,000 real games** · 278 wins, 222 losses, 0 draws · 55.60% wins · 0 errors · 0 interruptions
 
-[Fixed revision `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140) recorded **51 wins and 49 losses** in the [first checkpoint](docs/reports/2027-01-01-cheatinsane.md). We track 100 checkpoints of 100 games, separately from promotion trials. [Progress and time estimates](docs/reports/cheatinsane-campaign.md) · [Run and resume](docs/SC2_LONG_CAMPAIGN.md) · [Latest checkpoint](data/reports/long-campaign/s1/004.json)
+[Fixed revision `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140) recorded **51 wins and 49 losses** in the [first checkpoint](docs/reports/2027-01-01-cheatinsane.md). We track 100 checkpoints of 100 games, separately from promotion trials. [Progress and time estimates](docs/reports/cheatinsane-campaign.md) · [Run and resume](docs/SC2_LONG_CAMPAIGN.md) · [Latest checkpoint](data/reports/long-campaign/s1/005.json)
 
 ### CheatMoney retests
 

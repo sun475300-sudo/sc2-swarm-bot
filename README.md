@@ -24,9 +24,9 @@
 
 ### CheatInsane 장기 검증
 
-**실제 400 / 10,000경기** · 214승 186패 0무 · 승률 53.50% · 실행 오류 0건 · 중단 0건
+**실제 500 / 10,000경기** · 278승 222패 0무 · 승률 55.60% · 실행 오류 0건 · 중단 0건
 
-[고정 버전 `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140)의 [첫 구간](docs/reports/2027-01-01-cheatinsane.md)은 **51승 49패 0무**였습니다. 100경기씩 100개 구간으로 나눠 [누적 성적과 예상 시간](docs/reports/cheatinsane-campaign.md)을 추적합니다. 개선한 봇의 승급 성적은 별도로 집계합니다. [편성·실행·재개 방법](docs/SC2_LONG_CAMPAIGN.md) · [최신 구간 기록](data/reports/long-campaign/s1/004.json)
+[고정 버전 `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140)의 [첫 구간](docs/reports/2027-01-01-cheatinsane.md)은 **51승 49패 0무**였습니다. 100경기씩 100개 구간으로 나눠 [누적 성적과 예상 시간](docs/reports/cheatinsane-campaign.md)을 추적합니다. 개선한 봇의 승급 성적은 별도로 집계합니다. [편성·실행·재개 방법](docs/SC2_LONG_CAMPAIGN.md) · [최신 구간 기록](data/reports/long-campaign/s1/005.json)
 
 ### CheatMoney 재검증
 
