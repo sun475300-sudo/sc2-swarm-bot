@@ -22,9 +22,9 @@ Each race column shows wins out of games played. Each evaluation used one fixed 
 
 ### CheatInsane long-term evaluation
 
-**100 / 10,000 real games** · 51 wins, 49 losses, 0 draws · 51.0% wins · 0 errors · 0 interruptions
+**200 / 10,000 real games** · 106 wins, 94 losses, 0 draws · 53.00% wins · 0 errors · 0 interruptions
 
-We pinned [`6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140) for 100 checkpoints of 100 games each. The first checkpoint included 12 wins in 34 games against Terran, 30 in 33 against Zerg and 9 in 33 against Protoss. Promotion trials stay separate. [First checkpoint and timing](docs/reports/2027-01-01-cheatinsane.md) · [Run and resume](docs/SC2_LONG_CAMPAIGN.md) · [Game records](data/reports/long-campaign/s1/001.json)
+[Fixed revision `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140) recorded **51 wins and 49 losses** in the [first checkpoint](docs/reports/2027-01-01-cheatinsane.md). We track 100 checkpoints of 100 games, separately from promotion trials. [Progress and time estimates](docs/reports/cheatinsane-campaign.md) · [Run and resume](docs/SC2_LONG_CAMPAIGN.md) · [Latest checkpoint](data/reports/long-campaign/s1/002.json)
 
 ### CheatMoney retests
 
@@ -43,11 +43,11 @@ We also tested late-game Zerg production in three sets of 100 games on [`a2aef6b
 
 ### Recent changes
 
-- **Terran expansion.** After a stalled attack, the bot saves for a Hatchery for up to 32 seconds when the main is safe and at least four Roaches are available there. An attack takes priority.
-- **Against Zerg**, the bot can keep pressing after killing defenders. It also remembers a pair of enemy Roaches for 32 seconds so killing one does not delay the switch to its own Roaches.
-- **Late-game Roach production** continues against Zerg when the Roach Warren is ready but none of the late-game targets can be trained at ten minutes. Base attacks still trigger immediate defense.
-- **After a stalled attack**, the bot prepares an Extractor and a Roach Warren. Against Terran, it groups Zergling reinforcements when it spots Marines.
-- **Defense and production** now guard against repeated exits from defensive mode and duplicate Queen inject orders. Troops skip retreat orders when no base remains. The bot skips the one-minute expansion check during `pool-pressure` because the monitor cannot observe the opening minute.
+[Sixteen rematches](docs/reports/2027-01-01-insane-rematches.md) reproduced specific situations from earlier games. In 14 selected CheatInsane games, the baseline won three, the first revision won six, and the follow-up revision won seven after changes to Marine pursuit and air harassment. These games are separate from promotion trials and the long-term campaign.
+
+- **Against Protoss**, the bot groups reinforcements after losing the first wave of Roaches without making progress. Reinforcements lost on the enemy side fell from 36 to 26 across three games. The bot lost all three.
+- **Against Terran**, melee units focus nearby defenders. Roaches fall back from Marauders and Siege Tanks and wait for Zergling support. In nine games on the first revision, those two unit types killed 11 Roaches between 270 and 540 seconds, down from 62.
+- **Against Zerg**, another Drone retries construction when the first one cannot reach the Spire site. On the first revision, the bot produced a Mutalisk in each of two CheatInsane and two CheatMoney games. Hydralisks killed all four Mutalisks.
 
 We [integrated nine topic branches](docs/BRANCH_POLICY.md) into `main` on December 30, 2026. [Revision `a2aef6b` passed 1,814 automated tests and the package checks](https://github.com/sun475300-sudo/sc2-swarm-bot/actions/runs/52746936485). See [automated checks and earlier matches](#automated-checks-and-earlier-matches) for the individual revisions.
 

@@ -145,3 +145,100 @@ def test_terran_rematches_are_separate_from_the_fixed_cheatmoney_sample():
             digest = row["replay_sha256"]
             assert digest not in hashes and re.fullmatch("[0-9a-f]{64}", digest)
             hashes.add(digest)
+
+
+def _check_rematch_metrics(row):
+    dead = row["roaches_lost_270_540"]
+    away = row["away_roaches_lost_270_540"]
+    assert 0 <= away <= dead
+    assert (
+        0 <= row["killed_by_marauders_270_540"] + row["killed_by_tanks_270_540"] <= dead
+    )
+    extra = row["reinforcements_after_wipe"]
+    assert 0 <= row["away_reinforcements_lost"] <= min(away, extra)
+    if row["first_wave_wipe"] is None:
+        assert extra == 0
+    else:
+        assert 0 < row["first_wave_wipe"] <= 540
+    if row["first_mutalisk"] is not None:
+        assert (
+            row["spire_started"] < row["first_mutalisk"] <= row["game_seconds"] + 0.01
+        )
+    if row.get("first_mutalisk_lost") is not None:
+        assert (
+            row["first_mutalisk"]
+            <= row["first_mutalisk_lost"]
+            <= row["game_seconds"] + 0.01
+        )
+        assert row["mutalisks"] >= 1 and row["mutalisk_kills"] >= 0
+    if row["spire_started"] is not None:
+        assert 0 < row["lair_ready"] <= row["spire_started"]
+
+
+def _check_additional_matches(pair, limit, hashes):
+    old = pair["before"]
+    prior_end = datetime.fromisoformat(old["finished_at"])
+    for new in (pair["after"], pair["follow_up"]):
+        assert old["game_version"] == new["game_version"]
+        assert re.fullmatch("[a-f0-9]{40}", new["source_commit"])
+        assert new["replay_result"] in HEADERS[new["result"]]
+        assert 0 < new["game_seconds"] <= limit + 2
+        assert new["time_seconds"] > 0
+        start = datetime.fromisoformat(new["started_at"])
+        assert prior_end < start
+        assert start < datetime.fromisoformat(new["finished_at"])
+        digest = new["replay_sha256"]
+        assert re.fullmatch("[a-f0-9]{64}", digest) and digest not in hashes
+        hashes.add(digest)
+        prior_end = datetime.fromisoformat(new["finished_at"])
+        if "overseer_after_move" in new:
+            moments = new["overseer_after_move"]
+            assert moments == sorted(set(moments))
+            assert all(
+                new["first_mutalisk"] <= t <= new["game_seconds"] for t in moments
+            )
+    for row in (old, pair["after"], pair["follow_up"]):
+        assert not {"replay_path", "report_path", "log", "error"} & row.keys()
+        _check_rematch_metrics(row)
+
+
+def test_insane_rematches_reference_prior_samples_without_changing_the_gate():
+    report = _read(REPORTS / "2027-01-01-insane-rematches.json")
+    money = _read(REPORTS / "2027-01-01-terran.json")["independent_cheatmoney"]
+    insane = _read(REPORTS / "long-campaign/s1/001.json")
+    assert report["evidence"] == "real_game" and report["qualifying"] is False
+    assert report["sample"] == "selected_rematches" and "gate_passed" not in report
+    for field in (
+        "player",
+        "game_step",
+        "train_mode",
+        "realtime",
+        "show_debug_overlay",
+    ):
+        assert money[field] == report[field] == insane[field]
+    originals = {
+        g["random_seed"]: dict(g, source_commit=data["source_commit"])
+        for data in (money, insane)
+        for g in data["games"]
+    }
+    hashes = {row["replay_sha256"] for row in originals.values()}
+    pairs = report["pairs"]
+    assert len({p["seed"] for p in pairs}) == len(pairs) == 16
+    revisions = set()
+    for stage in ("before", "after", "follow_up"):
+        commits = {pair[stage]["source_commit"] for pair in pairs}
+        assert len(commits) == 1
+        revisions.update(commits)
+    assert len(revisions) == 3
+    for pair in pairs:
+        source = originals[pair["seed"]]
+        for key in ("map", "opening", "game_time_limit"):
+            assert source[key] == report[key]
+        for key in ("race", "difficulty"):
+            assert source[key] == pair[key]
+        old = pair["before"]
+        for field in source.keys() & old.keys():
+            assert old[field] == source[field]
+        assert old["replay_sha256"] == source["replay_sha256"]
+        assert old["result"] == source["result"]
+        _check_additional_matches(pair, report["game_time_limit"], hashes)
