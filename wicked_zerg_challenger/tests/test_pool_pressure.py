@@ -3273,3 +3273,107 @@ async def test_unconfirmed_warren_failure_does_not_release_a_reservation(bot, ca
     assert not await recovery.prepare(bot.townhalls.first, set())
     build.assert_awaited_once()
     assert bot.build_reservations == prior
+
+
+def approaching_unpowered_gate(bot):
+    pressure, drone, ling, pylon = gateway_wave(bot)
+    gate = bot.enemy_structures(Unit.GATEWAY).first
+    bot.enemy_structures.remove(pylon)
+    outer = piece(399, Unit.PYLON, 84)
+    outer.is_visible = True
+    bot.enemy_structures.append(outer)
+    bot.time = 119.46
+    bot.is_visible.return_value = True
+    ling.is_moving = True
+    ling.order_target = pressure.spawn
+    return pressure, drone, ling, gate, pylon
+
+
+def test_gateway_column_changes_heading_until_the_power_source_appears(bot):
+    pressure, _, ling, gate, pylon = approaching_unpowered_gate(bot)
+    far = piece(394, Unit.GATEWAY, 97)
+    far.is_visible = True
+    bot.enemy_structures.insert(0, far)
+    pressure._advance()
+    ling.move.assert_called_once_with(gate.position)
+    ling.attack.assert_not_called()
+    ling.order_target = gate.position
+    bot.time = 120
+    pressure._advance()
+    ling.move.assert_called_once_with(gate.position)
+    bot.enemy_structures.append(pylon)
+    bot.time = 120.54
+    pressure._advance()
+    ling.attack.assert_called_once_with(pylon)
+
+
+@pytest.mark.parametrize(
+    "stop",
+    ["hidden", "late", "busy", "cleared", "recovery", "small", "backup", "distant"],
+)
+def test_gateway_search_needs_an_active_wave_and_a_visible_unpowered_gate(bot, stop):
+    pressure, _, ling, gate, pylon = approaching_unpowered_gate(bot)
+    if stop == "hidden":
+        gate.is_visible = False
+    elif stop == "late":
+        bot.time = 130
+    elif stop == "busy":
+        bot.unit_tags_received_action.add(ling.tag)
+    elif stop == "cleared":
+        pressure.spawn_cleared = True
+    elif stop == "recovery":
+        pressure.recovery.active = True
+    elif stop == "small":
+        bot.units = Units([ling], bot)
+    elif stop == "backup":
+        spare = piece(400, Unit.PYLON, 93)
+        spare.is_visible = True
+        bot.enemy_structures.extend([pylon, spare])
+    elif stop == "distant":
+        bot.enemy_structures.remove(gate)
+        unrelated = piece(405, Unit.GATEWAY, 67)
+        unrelated.is_visible = True
+        bot.enemy_structures.append(unrelated)
+    pressure._advance()
+    ling.move.assert_not_called()
+    if stop == "busy":
+        ling.attack.assert_not_called()
+    else:
+        ling.attack.assert_called_once_with(pressure.spawn)
+
+
+def test_rejected_gateway_approach_does_not_block_an_attack(bot):
+    pressure, _, ling, gate, _ = approaching_unpowered_gate(bot)
+    ling.move.return_value = False
+    pressure._advance()
+    ling.move.assert_called_once_with(gate.position)
+    ling.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.parametrize("reason", ["lost_sight", "timeout", "backup", "busy"])
+def test_a_gateway_detour_is_released_when_it_is_no_longer_useful(bot, reason):
+    pressure, _, ling, gate, pylon = approaching_unpowered_gate(bot)
+    pressure._advance()
+    ling.move.assert_called_once_with(gate.position)
+    ling.order_target = gate.position
+    ling.move.reset_mock()
+    if reason == "lost_sight":
+        gate.is_visible = False
+    elif reason == "timeout":
+        bot.time = 128.04
+    elif reason == "backup":
+        spare = piece(408, Unit.PYLON, 93)
+        spare.is_visible = True
+        bot.enemy_structures.extend([pylon, spare])
+    else:
+        bot.unit_tags_received_action.add(ling.tag)
+    pressure._advance()
+    if reason in {"lost_sight", "timeout"}:
+        ling.move.assert_called_once_with(pressure.spawn)
+        ling.attack.assert_not_called()
+    elif reason == "backup":
+        ling.move.assert_not_called()
+        ling.attack.assert_called_once_with(pressure.spawn)
+    else:
+        ling.move.assert_not_called()
+        ling.attack.assert_not_called()

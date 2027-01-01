@@ -5,6 +5,7 @@ from sc2.position import Point2
 
 
 class GatewayPressure:
+    SCOUT_UNTIL = 127
     END_TIME = 135
     FINISH_GRACE = 6
     FOLLOW_UNTIL = 184
@@ -14,6 +15,7 @@ class GatewayPressure:
         self.tag = None
         self.target = None
         self.scouting = False
+        self.scout_gate = None
         self.guards = None
         self.breached = False
         self.duels = {}
@@ -24,6 +26,7 @@ class GatewayPressure:
         finishing = bot.time > self.END_TIME
         self.target = None
         self.scouting = False
+        self.scout_gate = None
         self.guards = None
         if not active:
             return
@@ -44,10 +47,10 @@ class GatewayPressure:
             if s.is_visible and s.distance_to(spawn) < 20
         ]
         pylons = [s for s in structures if s.type_id == Unit.PYLON and s.is_ready]
+        gates = [s for s in structures if s.type_id == Unit.GATEWAY]
         sources = [
             [p for p in pylons if gate.distance_to(p) < self.POWER_RADIUS]
-            for gate in structures
-            if gate.type_id == Unit.GATEWAY
+            for gate in gates
         ]
         target = self._power_source(sources, pylons)
         if finishing and not self._can_finish(target, army):
@@ -56,13 +59,25 @@ class GatewayPressure:
         if self.target is not None:
             self.tag = self.target.tag
             self.guards = self._escort_targets(bot, spawn, army)
-        elif self.tag is None:
-            # 연결체가 먼저 보여도 관문 뒤의 전력원은 아직 시야 밖일 수 있다.
+        elif self.tag is None and not any(sources):
+            # 연결체로 직진하면 관문 뒤의 전력원이 시야에 들어오지 않을 수 있다.
+            self.scout_gate = self._scout_gate(bot, spawn, army, gates)
             known = any(s.type_id == Unit.NEXUS for s in structures)
-            self.scouting = not any(sources) and (
-                (approaching and bool(pylons))
+            self.scouting = (
+                self.scout_gate is not None
+                or (approaching and bool(pylons))
                 or (not known and not bot.is_visible(spawn))
             )
+
+    def _scout_gate(self, bot, spawn, army, gates):
+        if not gates or bot.time > self.SCOUT_UNTIL:
+            return None
+        approaching = sum(
+            u.type_id == Unit.ZERGLING and u.distance_to(spawn) < 38 for u in army
+        )
+        if approaching < 3:
+            return None
+        return min(gates, key=bot.townhalls.first.distance_to).position
 
     @staticmethod
     def _can_finish(target, army):
@@ -159,6 +174,16 @@ class GatewayPressure:
             return (
                 unit.order_target == self.tag or unit.attack(self.target) is not False
             )
+        if self.scout_gate is not None and unit.distance_to(self.scout_gate) > 3:
+            return self._approach(unit, self.scout_gate)
         if distance > 6:
-            return unit.is_moving or unit.move(spawn) is not False
+            return self._approach(unit, spawn)
         return False
+
+    @staticmethod
+    def _approach(unit, destination):
+        if unit.is_moving:
+            order = unit.order_target
+            if not isinstance(order, Point2) or order.distance_to(destination) < 1:
+                return True
+        return unit.move(destination) is not False
