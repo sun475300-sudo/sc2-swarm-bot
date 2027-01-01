@@ -2375,3 +2375,46 @@ async def test_paid_natural_does_not_block_training_from_a_ready_spire(bot, mode
     assert bot.build.await_count == 1
     kind = Unit.MUTALISK if mode == "ready" else Unit.ROACH
     bot.larva.first.train.assert_called_once_with(kind)
+
+
+def flank_contact(bot, marine_position):
+    pressure, drone, _ = terran_entry(bot)
+    pressure.spawn = Point2((38.5, 122.5))
+    bot.time = 120.54
+    drone.position = Point2((44.6, 124.44))
+    drone.distance_to.side_effect = lambda p: drone.position.distance_to(p.position)
+    defender = frontline(bot)
+    defender.position = Point2(marine_position)
+    defender.distance_to.side_effect = lambda p: defender.position.distance_to(p.position)
+    drone.is_attacking = True
+    drone.order_target = defender.tag
+    pressure.intercepts[drone.tag] = defender.tag
+    return pressure, drone, defender
+
+
+def test_flanking_marine_can_stay_on_the_approach_outside_melee_contact(bot):
+    pressure, drone, marine = flank_contact(bot, (40.65, 118.41))
+    assert drone.distance_to(marine.position) > drone.distance_to(pressure.spawn) > 6
+    pressure._advance()
+    drone.attack.assert_not_called()
+    assert pressure.intercepts[drone.tag] == marine.tag
+    marine.is_visible = False
+    pressure._advance()
+    drone.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.parametrize("position", [(36, 122), (40, 115), (39, 116.7)])
+def test_lateral_pursuit_stops_beyond_spawn_or_outside_the_fight(bot, position):
+    pressure, drone, _ = flank_contact(bot, position)
+    pressure._advance()
+    drone.attack.assert_called_once_with(pressure.spawn)
+    assert drone.tag not in pressure.intercepts
+
+
+def test_an_unengaged_escort_does_not_start_a_long_flank_chase(bot):
+    pressure, drone, _ = flank_contact(bot, (40.65, 118.41))
+    pressure.intercepts.clear()
+    drone.is_attacking = False
+    drone.order_target = None
+    pressure._advance()
+    drone.attack.assert_called_once_with(pressure.spawn)

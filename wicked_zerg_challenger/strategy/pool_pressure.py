@@ -487,6 +487,20 @@ class PoolPressure:
             and e.distance_to(self.spawn) < 35
         ]
 
+    @staticmethod
+    def _on_approach(unit, target, goal):
+        remaining = unit.distance_to(goal)
+        if remaining >= 12:
+            return False
+        chase = unit.distance_to(target)
+        if chase <= remaining:
+            return True
+        offset = target.distance_to(goal)
+        # 목표 옆으로 움직인 해병은 놓치지 않되 목표 너머로 따라가지는 않는다.
+        return (
+            offset <= 6 and chase < 10 and chase**2 <= remaining**2 + offset**2
+        )
+
     def _intercept(self, unit, defenders, goal):
         previous = self.intercepts.pop(unit.tag, None)
         if previous is None and not defenders:
@@ -500,11 +514,10 @@ class PoolPressure:
         if previous is not None and unit.order_target == previous:
             if previous in getattr(self.bot.state, "dead_units", ()):
                 return True
-            # 해병이 잠시 멀어져도 진군 목표까지 가는 길에 있으면 추격을 끊지 않는다.
             if (
                 target
                 and target.tag == previous
-                and unit.distance_to(target) <= unit.distance_to(goal) < 12
+                and self._on_approach(unit, target, goal)
             ):
                 self.intercepts[unit.tag] = previous
                 return True
