@@ -51,12 +51,16 @@ class WorkerRushDefense:
             if self.bot.time > self.LAST_START or len(raiders) < self.MIN_RAIDERS:
                 return
             self.active = True
+        # 건강한 일벌레만으로 적보다 많지 않으면 약한 일벌레도 끝까지 싸운다.
+        healthy = sum(drone.health > self.WEAK_HEALTH for drone in self.bot.workers)
+        weak_may_leave = healthy > len(raiders)
         self._commanding = True
         try:
             for drone in self.bot.workers:
                 if self._is_builder(drone):
                     continue
-                if raiders and drone.health > self.WEAK_HEALTH:
+                weak = drone.health <= self.WEAK_HEALTH
+                if raiders and not (weak and weak_may_leave):
                     self._fight(drone, raiders)
                 else:
                     self._mine(drone, raiders)

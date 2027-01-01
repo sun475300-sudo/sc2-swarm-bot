@@ -96,11 +96,20 @@ def test_a_drone_hits_the_weakest_raider_it_can_reach():
     assert bot.workers[0].got[-1] == ("attack", weak)
 
 
-def test_a_nearly_dead_drone_leaves_the_fight_through_the_minerals():
-    bot = Bot()
+def test_a_nearly_dead_drone_leaves_when_enough_healthy_ones_remain():
+    bot = Bot(drones=12, foes=10)
     bot.workers[0].health = 5.0
     defence(bot)
     assert jobs(bot) == ["gather"] + ["attack"] * 11
+
+
+@pytest.mark.parametrize("foes", [5, 6], ids=["even", "outnumbered"])
+def test_nearly_dead_drones_keep_fighting_when_the_healthy_ones_are_too_few(foes):
+    bot = Bot(drones=9, foes=foes)
+    for drone in bot.workers[:4]:
+        drone.health = 5.0
+    defence(bot)
+    assert jobs(bot) == ["attack"] * 9
 
 
 def test_the_same_attack_order_is_not_repeated():
