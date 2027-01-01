@@ -9,11 +9,11 @@ It uses Overlords and Zerglings to spot threats, adjusts resource gathering and 
 
 ## Current status
 
-**The bot has passed seven of eight stages against the built-in AI.** CheatInsane trial 1 ended with 73 wins, 27 losses and 0 draws. It needed 7 more wins to pass.
+**The bot has passed seven of eight stages against the built-in AI.** CheatInsane trial 2 ended with 75 wins, 25 losses and 0 draws. It needed 5 more wins to pass.
 
 | Stage | W–L–D | Win rate | Terran | Zerg | Protoss | Tested revision |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| [CheatInsane](docs/reports/sc2-difficulty.md) | [73–27–0](data/reports/difficulty/s1/08-CheatInsane-00.json) | **73%** | 25/33 | 29/34 | 19/33 | [`4ff6078`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/4ff6078ebf89d56d493d1df8aa30a9953bab46c8) |
+| [CheatInsane](docs/reports/sc2-difficulty.md) | [75–25–0](data/reports/difficulty/s1/08-CheatInsane-01.json) | **75%** | 29/33 | 24/34 | 22/33 | [`e168228`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/e1682287e3cf32de96d654e755f0357a048f6ffa) |
 | [CheatMoney](docs/reports/2026-12-30-cheatmoney.md) | [89–11–0](data/reports/difficulty/s1/07-CheatMoney-00.json) | **89%** | 28/34 | 29/33 | 32/33 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
 | [CheatVision](docs/reports/2026-12-30-cheatvision.md) | [83–17–0](data/reports/difficulty/s1/06-CheatVision-01.json) | **83%** | 26/33 | 25/33 | 32/34 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
 
