@@ -20,7 +20,7 @@ class PoolPressure:
     ESCORT_REBUILD_AT = 210
     RECOVERY_AT = 180
     WAVE_SIZE = 6
-    MARINE_WAVE = 4
+    REINFORCEMENT_SIZE = 4
     HOME_GUARDS = 4
     ZERG_ROACH_WAVE = 12
     ZERG_RALLY_TIMEOUT = 224
@@ -439,8 +439,14 @@ class PoolPressure:
             return full and guards >= 3 and not self.waves.waiting_for_result(
                 guards, self.WAVE_SIZE, len(waiting) - guards
             )
-        if b.enemy_race == Race.Terran:
-            return len(waiting) >= self.MARINE_WAVE or age >= self.MAX_WAIT
+        after_pylon = (
+            b.enemy_race == Race.Protoss
+            and self.attacking
+            and self.gateway.breached
+            and b.time < self.RECOVERY_AT
+        )
+        if b.enemy_race == Race.Terran or after_pylon:
+            return len(waiting) >= self.REINFORCEMENT_SIZE or age >= self.MAX_WAIT
         return full or (age >= self.MAX_WAIT if self.attacking else b.time > 130)
 
     def _regroup(self):

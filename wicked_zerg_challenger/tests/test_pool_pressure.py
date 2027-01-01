@@ -3051,3 +3051,56 @@ def test_old_pylon_tag_alone_is_not_a_reason_to_delay_supply(bot):
     pressure.gateway.tag = 85
     pressure._train_larvae(pool_ready=True)
     bot.larva.first.train.assert_called_once_with(Unit.OVERLORD)
+
+
+def post_pylon_reserves(bot, count):
+    pressure, _, defender = after_pylon_falls(bot)
+    defender.target_in_range.return_value = False
+    pressure._advance()
+    assert pressure.gateway.breached
+    bot.state.dead_units.clear()
+    bot.time = 137.14
+    squad = [piece(i, Unit.ZERGLING) for i in range(201, 201 + count)]
+    bot.units.extend(squad)
+    return pressure, squad
+
+
+def test_send_four_reinforcements_after_the_pylon_falls(bot):
+    pressure, squad = post_pylon_reserves(bot, 4)
+    pressure._advance()
+    for ling in squad:
+        assert ling.tag in pressure.deployed
+        ling.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.parametrize("case", ["pair", "uncertain", "late", "recovery"])
+def test_keep_grouping_if_the_pylon_window_is_not_open(bot, case):
+    pressure, squad = post_pylon_reserves(bot, 2 if case == "pair" else 4)
+    if case == "uncertain":
+        pressure.gateway.breached = False
+    if case == "late":
+        bot.time = pressure.RECOVERY_AT
+    if case == "recovery":
+        pressure.recovery.active = True
+    pressure._advance()
+    for ling in squad:
+        assert ling.tag not in pressure.deployed
+        ling.attack.assert_not_called()
+
+
+@pytest.mark.parametrize("attack", [True, False])
+def test_a_pylon_kill_preserves_home_defense_and_reserve_timeout(bot, attack):
+    pressure, squad = post_pylon_reserves(bot, 2)
+    enemy = ground_enemy(bot)
+    pressure._advance()
+    for ling in squad:
+        ling.attack.assert_not_called()
+    if attack:
+        bot.townhalls.first.health -= 25
+        bot.time += 1
+    else:
+        bot.time += pressure.MAX_WAIT + 0.1
+    pressure._advance()
+    for ling in squad:
+        assert (ling.tag in pressure.deployed) is not attack
+        ling.attack.assert_called_once_with(enemy.position if attack else pressure.spawn)
