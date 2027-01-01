@@ -1,6 +1,6 @@
 # 봇 실행에 필요한 패키지. torch와 Rust·OpenCL 가속은 없어도 실행된다.
 burnysc2>=5.0.0
-s2clientprotocol>=4.19.0.0
+s2clientprotocol>=5.0.17.98745.0
 numpy>=1.20.0
 aiohttp>=3.9.0
 pyyaml>=6.0.5
