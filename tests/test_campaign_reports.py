@@ -352,3 +352,74 @@ def test_reinforcement_comparisons_use_common_seeds_and_preserve_earlier_games()
             assert 0 < row["ling_14"] <= row["game_seconds"]
             assert row["enemy_workers_lost_180"] <= row["enemy_workers_lost_240"]
     assert not prior
+
+
+def _check_followup_metrics(row):
+    assert (
+        0
+        <= row["enemy_workers_lost_160"]
+        <= row["enemy_workers_lost_180"]
+        <= row["enemy_workers_lost_210"]
+        <= row["enemy_workers_lost_240"]
+    )
+    if row["race"] == "Zerg":
+        assert (
+            0 <= row["drones_lost_to_banelings_180_270"] <= row["drones_lost_180_270"]
+        )
+        assert 0 <= row["enemy_lings_lost_135"] <= row["enemy_lings_lost_180"]
+    else:
+        assert row["ling_14"] <= row["first_order_lings_13_to_16"] < row["game_seconds"]
+        assert row["ling_group_size"] >= 2
+
+
+def test_followup_pairs_link_previous_protoss_replays_and_include_new_zerg_seeds():
+    report = _read(REPORTS / "2027-01-01-insane-followup.json")
+    previous = _read(REPORTS / "2027-01-01-insane-reinforcements.json")
+    assert report["record"] == "post_breach_and_escort_comparison"
+    assert "gate_passed" not in report
+    for key, value in previous.items():
+        if key not in {"samples", "record"}:
+            assert report[key] == value
+
+    samples = report["samples"]
+    assert set(samples) == {"protoss", "zerg"}
+    assert (
+        samples["protoss"]["after"]["source_commit"]
+        == samples["zerg"]["before"]["source_commit"]
+    )
+    for name in ("protoss", "protoss_fresh"):
+        source = previous["samples"][name]["after"]
+        assert samples["protoss"]["before"]["source_commit"] == source["source_commit"]
+    earlier = {
+        row["seed"]: row
+        for name in ("protoss", "protoss_fresh")
+        for row in previous["samples"][name]["after"]["games"]
+    }
+    expected = {
+        "Protoss": sorted(earlier),
+        "Zerg": [
+            100016,
+            100040,
+            100064,
+            100100,
+            100109,
+            100130,
+            100154,
+            100184,
+            *range(756000, 756016),
+        ],
+    }
+    hashes = set()
+    for race, seeds in expected.items():
+        block = samples[race.lower()]
+        assert block["before"]["source_commit"] != block["after"]["source_commit"]
+        for key in ("before", "after"):
+            group = block[key]
+            assert _check_opening_games(group, report, hashes) == [
+                (race, seed) for seed in seeds
+            ]
+            for row in group["games"]:
+                if race == "Protoss" and key == "before":
+                    prior = earlier[row["seed"]]
+                    assert all(row[k] == v for k, v in prior.items() if k != "number")
+                _check_followup_metrics(row)

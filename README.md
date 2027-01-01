@@ -24,9 +24,9 @@
 
 ### CheatInsane 장기 검증
 
-**실제 200 / 10,000경기** · 106승 94패 0무 · 승률 53.00% · 실행 오류 0건 · 중단 0건
+**실제 300 / 10,000경기** · 161승 139패 0무 · 승률 53.67% · 실행 오류 0건 · 중단 0건
 
-[고정 버전 `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140)의 [첫 구간](docs/reports/2027-01-01-cheatinsane.md)은 **51승 49패 0무**였습니다. 100경기씩 100개 구간으로 나눠 [누적 성적과 예상 시간](docs/reports/cheatinsane-campaign.md)을 추적합니다. 개선한 봇의 승급 성적은 별도로 집계합니다. [편성·실행·재개 방법](docs/SC2_LONG_CAMPAIGN.md) · [최신 구간 기록](data/reports/long-campaign/s1/002.json)
+[고정 버전 `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140)의 [첫 구간](docs/reports/2027-01-01-cheatinsane.md)은 **51승 49패 0무**였습니다. 100경기씩 100개 구간으로 나눠 [누적 성적과 예상 시간](docs/reports/cheatinsane-campaign.md)을 추적합니다. 개선한 봇의 승급 성적은 별도로 집계합니다. [편성·실행·재개 방법](docs/SC2_LONG_CAMPAIGN.md) · [최신 구간 기록](data/reports/long-campaign/s1/003.json)
 
 ### CheatMoney 재검증
 
@@ -44,6 +44,8 @@
 [수정 전후 비교와 패인](docs/reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [버전별 경기 기록](data/reports/2026-12-30-cheatmoney-comparison.json)
 
 ### 최근 변경
+
+[수정탑 파괴 후 증원과 호위 일벌레 보호](docs/reports/2027-01-01-insane-followup.md)를 같은 시드에서 비교했습니다. 프로토스전 32경기는 21승에서 25승, 저그전 24경기는 17승에서 18승으로 늘었습니다. [테란전의 보급 시점 변경](docs/reports/2027-01-01-insane-reinforcements.md)은 20경기에서 11승에서 16승으로 바뀌었습니다.
 
 [프로토스전 수정탑과 테란전 해병 대응](docs/reports/2027-01-01-insane-opening.md)을 검증했습니다. 같은 프로토스전 16경기는 3승에서 10승, 테란전 4경기는 2승에서 3승으로 바뀌었습니다. [종족별 개선 계획](docs/CHEATINSANE_IMPROVEMENT_PLAN.md)에 따라 개발에 사용한 경기는 승급과 분리합니다.
 

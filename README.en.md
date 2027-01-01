@@ -23,9 +23,9 @@ Each race column shows wins out of games played. Each evaluation used one fixed 
 
 ### CheatInsane long-term evaluation
 
-**200 / 10,000 real games** · 106 wins, 94 losses, 0 draws · 53.00% wins · 0 errors · 0 interruptions
+**300 / 10,000 real games** · 161 wins, 139 losses, 0 draws · 53.67% wins · 0 errors · 0 interruptions
 
-[Fixed revision `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140) recorded **51 wins and 49 losses** in the [first checkpoint](docs/reports/2027-01-01-cheatinsane.md). We track 100 checkpoints of 100 games, separately from promotion trials. [Progress and time estimates](docs/reports/cheatinsane-campaign.md) · [Run and resume](docs/SC2_LONG_CAMPAIGN.md) · [Latest checkpoint](data/reports/long-campaign/s1/002.json)
+[Fixed revision `6b4e271`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/6b4e2710bd0b110093c822f47ca39c359e7a0140) recorded **51 wins and 49 losses** in the [first checkpoint](docs/reports/2027-01-01-cheatinsane.md). We track 100 checkpoints of 100 games, separately from promotion trials. [Progress and time estimates](docs/reports/cheatinsane-campaign.md) · [Run and resume](docs/SC2_LONG_CAMPAIGN.md) · [Latest checkpoint](data/reports/long-campaign/s1/003.json)
 
 ### CheatMoney retests
 
@@ -43,6 +43,8 @@ We also tested late-game Zerg production in three sets of 100 games on [`a2aef6b
 [Match analysis in Korean](docs/reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [Results by revision](data/reports/2026-12-30-cheatmoney-comparison.json)
 
 ### Recent changes
+
+We tested [reinforcements after a Pylon kill and Drone escorts](docs/reports/2027-01-01-insane-followup.md) on matched seeds. Wins rose from 21 to 25 in 32 Protoss games and from 17 to 18 in 24 Zerg games. [Earlier Zergling production](docs/reports/2027-01-01-insane-reinforcements.md) raised the win count from 11 to 16 in 20 Terran games.
 
 [Pylon targeting and Marine pursuit](docs/reports/2027-01-01-insane-opening.md) improved results from 3 to 10 wins on 16 matched Protoss seeds and from 2 to 3 wins on four matched Terran seeds. These development games are separate from the promotion samples. [Improvement plan](docs/CHEATINSANE_IMPROVEMENT_PLAN.md)
 
