@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 logger = logging.getLogger("RunMassTest")
 
@@ -360,6 +361,21 @@ def _counts(results):
     }
 
 
+def _write_report(path, report):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    )
+    temp = Path(stream.name)
+    try:
+        with stream:
+            json.dump(report, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     args = parse_args(argv)
@@ -460,10 +476,7 @@ def main(argv=None):
         "games": results,
     }
     try:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        _write_report(args.output, report)
     except OSError as exc:
         logger.error("Cannot write benchmark report %s: %s", args.output, exc)
         return 2

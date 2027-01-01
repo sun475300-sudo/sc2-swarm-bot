@@ -84,21 +84,24 @@ class Plan:
         )
 
     def settings(self, number):
-        game = self.match(number)
-        return dict(
-            opponent=game["race"],
-            opening=OPENING,
-            difficulty=self.difficulty,
-            maps=[MAP],
-            games_per_matchup=1,
-            initial_random_seed=game["random_seed"],
-            max_game_time_seconds=TIME_LIMIT,
-            train_mode=False,
-        )
+        return match_settings(self.match(number))
+
+
+def match_settings(game):
+    return dict(
+        opponent=game["race"],
+        opening=game["opening"],
+        difficulty=game["difficulty"],
+        maps=[game["map"]],
+        games_per_matchup=1,
+        initial_random_seed=game["random_seed"],
+        max_game_time_seconds=game["game_time_limit"],
+        train_mode=False,
+    )
 
 
 @lru_cache(maxsize=4)
-def _decoder(build):
+def _protocol(build):
     # s2protocol.versions는 Python 3.12에서 제거된 imp를 사용한다.
     # 설치된 패키지의 숫자 빌드에 해당하는 디코더만 직접 불러온다.
     match = re.fullmatch(r"Base([0-9]{5,8})", build)
@@ -111,7 +114,11 @@ def _decoder(build):
     spec = spec_from_file_location(name, path)
     decoder = module_from_spec(spec)
     spec.loader.exec_module(decoder)
-    return decoder.decode_replay_initdata
+    return decoder
+
+
+def _decoder(build):
+    return _protocol(build).decode_replay_initdata
 
 
 def replay_metadata(path):
@@ -123,6 +130,10 @@ def replay_metadata(path):
             metadata["InitData"] = decode(archive.read_file("replay.initData"))[
                 "m_syncLobbyState"
             ]
+            header = archive.header["user_data_header"]["content"]
+            metadata["ElapsedGameLoops"] = _protocol(
+                metadata["BaseBuild"]
+            ).decode_replay_header(header)["m_elapsedGameLoops"]
             return metadata
     except Exception as exc:
         raise ValueError(f"Unreadable SC2 replay at {path}: {exc}") from exc
@@ -152,9 +163,9 @@ def _verify_lobby(path, game, data):
         raise ValueError(f"Wrong lobby settings at {path}")
 
 
-def _logged_result(log, result):
+def logged_result(log, result):
     # 항복과 시간 제한은 결과 확정 직전에 리플레이가 저장될 수 있다.
-    expected = {"LOSS": "Defeat", "TIE": "Tie"}.get(result)
+    expected = {"WIN": "Victory", "LOSS": "Defeat", "TIE": "Tie"}.get(result)
     if not expected or not log.is_file():
         return False
     messages = re.findall(
@@ -178,7 +189,8 @@ def _replay_info(path, game, metadata):
     ]
     if actual != expected and not (
         actual == ("Undecided", "Undecided")
-        and _logged_result(path.with_name("match.log"), result)
+        and result in {"LOSS", "TIE"}
+        and logged_result(path.with_name("match.log"), result)
     ):
         raise ValueError(f"Outcome disagrees with replay at {path}")
     return dict(
@@ -221,7 +233,7 @@ def _check_retryable(folder):
         raise ValueError(f"Game ended without a verified outcome at {folder}")
 
 
-def _read_run(plan, number, folder):
+def _read_run(plan, number, folder, *, details=False):
     report_file = folder / "result.json"
     replay = folder / REPLAY
     if not report_file.is_file():
@@ -240,6 +252,11 @@ def _read_run(plan, number, folder):
         or Path(game["replay_path"]).name != REPLAY
     ):
         raise ValueError(f"Incomplete evidence at {folder}")
+    metadata = replay_metadata(replay)
+    info = _replay_info(replay, game, metadata)
+    if details:
+        info["map_file"] = metadata["MapName"].replace("\\", "/")
+        info["game_seconds"] = round(metadata["ElapsedGameLoops"] / 22.4, 3)
     return {
         "number": number,
         **plan.match(number),
@@ -248,7 +265,7 @@ def _read_run(plan, number, folder):
         "started_at": report.get("timestamp", report["finished_at"]),
         "finished_at": report["finished_at"],
         "packages": report["packages"],
-        **_replay_info(replay, game, replay_metadata(replay)),
+        **info,
     }
 
 
@@ -263,10 +280,10 @@ def next_run(folder):
     return folder / f"run-{len(runs(folder))+1:02}"
 
 
-def read_match(plan, directory, number):
+def read_match(plan, directory, number, *, details=False):
     history = runs(directory / f"{number:03}")
     for i, folder in enumerate(history, 1):
-        row = _read_run(plan, number, folder)
+        row = _read_run(plan, number, folder, details=details)
         if row is not None:
             if i != len(history):
                 raise ValueError(f"Completed game {number} was retried")
