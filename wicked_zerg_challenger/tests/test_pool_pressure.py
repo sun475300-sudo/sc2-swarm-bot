@@ -2434,6 +2434,8 @@ def gateway_entry(bot):
     base = piece(148, Unit.NEXUS, 100)
     gate = piece(149, Unit.GATEWAY, 94)
     pylon = piece(150, Unit.PYLON, 91)
+    pylon.health = pylon.health_max = 200
+    pylon.shield = pylon.shield_max = 200
     for building in (base, gate, pylon):
         building.is_visible = True
         bot.enemy_structures.append(building)
@@ -2864,3 +2866,81 @@ def test_ordinary_supply_buffer_outside_the_first_terran_wave(bot, case):
         bot.time = pressure.RECOVERY_AT
     pressure._train_larvae(pool_ready=case != "not_ready")
     bot.larva.first.train.assert_called_once_with(Unit.OVERLORD)
+
+
+def finishing_attack(bot):
+    pressure, _, ling, gate, pylon = gateway_entry(bot)
+    pylon.health = 36
+    pylon.shield = 0
+    pressure._advance()
+    ling.attack.assert_called_once_with(pylon)
+    ling.is_attacking = True
+    ling.order_target = pylon.tag
+    ling.attack.reset_mock()
+    bot.time = 135.54
+    return pressure, ling, gate, pylon
+
+
+def test_finish_a_damaged_pylon_in_contact_instead_of_resetting_the_order(bot):
+    pressure, ling, _, pylon = finishing_attack(bot)
+    pressure._advance()
+    assert pressure.gateway.target is pylon
+    pylon.health = 12
+    bot.time = 137.68
+    pressure._advance()
+    ling.attack.assert_not_called()
+    bot.time = 138.21
+    bot.enemy_structures.remove(pylon)
+    pressure._advance()
+    ling.attack.assert_called_once_with(pressure.spawn)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "shield",
+        "late",
+        "hidden",
+        "gate_lost",
+        "backup",
+        "far",
+        "new_tag",
+        "cleared",
+        "recovery",
+        "no_order",
+        "lost_contact",
+    ],
+)
+def test_pylon_finish_needs_the_same_exposed_target_and_melee_contact(bot, change):
+    pressure, ling, gate, pylon = finishing_attack(bot)
+    if change == "shield":
+        pylon.shield = 90
+    elif change == "late":
+        bot.time = 141.1
+    elif change == "hidden":
+        pylon.is_visible = False
+    elif change == "gate_lost":
+        gate.is_visible = False
+    elif change == "backup":
+        other = piece(201, Unit.PYLON, 96)
+        other.is_visible = True
+        bot.enemy_structures.append(other)
+    elif change == "far":
+        ling.distance_to.side_effect = lambda _: 4
+    elif change == "new_tag":
+        pylon.tag = 189
+    elif change == "cleared":
+        pressure.spawn_cleared = True
+    elif change == "recovery":
+        pressure.recovery.active = True
+    elif change == "no_order":
+        ling.order_target = pressure.spawn
+    elif change == "lost_contact":
+        pylon.is_visible = False
+        pressure._advance()
+        pylon.is_visible = True
+        bot.time += 0.54
+    pressure._advance()
+    assert pressure.gateway.target is None
+    assert not pressure.gateway.scouting
+    assert all(call.args != (pylon,) for call in ling.attack.call_args_list)

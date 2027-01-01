@@ -6,6 +6,7 @@ from sc2.position import Point2
 
 class GatewayPressure:
     END_TIME = 135
+    FINISH_GRACE = 6
     POWER_RADIUS = 6.5
 
     def __init__(self):
@@ -16,9 +17,13 @@ class GatewayPressure:
 
     def observe(self, bot, spawn, army, active):
         approaching = self.scouting
+        engaged = self.target is not None
+        finishing = bot.time > self.END_TIME
         self.target = None
         self.scouting = False
-        if not active or bot.time > self.END_TIME:
+        if not active or (finishing and not engaged):
+            return
+        if bot.time > self.END_TIME + self.FINISH_GRACE:
             return
 
         structures = [
@@ -32,7 +37,10 @@ class GatewayPressure:
             for gate in structures
             if gate.type_id == Unit.GATEWAY
         ]
-        self.target = self._power_source(sources, pylons)
+        target = self._power_source(sources, pylons)
+        if finishing and not self._can_finish(target, army):
+            return
+        self.target = target
         if self.target is not None:
             self.tag = self.target.tag
             self.guards = self._escort_targets(bot, spawn, army)
@@ -43,6 +51,17 @@ class GatewayPressure:
                 (approaching and bool(pylons))
                 or (not known and not bot.is_visible(spawn))
             )
+
+    @staticmethod
+    def _can_finish(target, army):
+        # 남은 내구도가 1/5 이하이고 실제로 붙어서 치던 병력이 있어야 한다.
+        if target is None or 5 * (target.health + target.shield) > (
+            target.health_max + target.shield_max
+        ):
+            return False
+        return any(
+            u.order_target == target.tag and u.distance_to(target) < 3 for u in army
+        )
 
     def _power_source(self, sources, pylons):
         # 다른 수정탑에서도 전력을 받는 관문은 파괴 효과에 포함하지 않는다.
