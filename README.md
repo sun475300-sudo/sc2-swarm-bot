@@ -10,10 +10,11 @@
 
 ## 현재 상태
 
-**내장 AI 8단계 중 7단계를 통과했습니다.** 최근 CheatMoney 승급 평가에서 89승 11패를 기록했습니다. 마지막 단계인 CheatInsane의 정식 승급 평가는 남아 있습니다.
+**내장 AI 8단계 중 7단계를 통과했습니다.** CheatInsane 정식 1차 평가에서 73승 27패 0무를 기록해 통과까지 7승이 부족했습니다.
 
 | 승급 평가 | 승·패·무 | 승률 | 테란 | 저그 | 프로토스 | 평가 버전 |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [CheatInsane](docs/reports/sc2-difficulty.md) | [73·27·0](data/reports/difficulty/s1/08-CheatInsane-00.json) | **73%** | 25/33 | 29/34 | 19/33 | [`4ff6078`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/4ff6078ebf89d56d493d1df8aa30a9953bab46c8) |
 | [CheatMoney](docs/reports/2026-12-30-cheatmoney.md) | [89·11·0](data/reports/difficulty/s1/07-CheatMoney-00.json) | **89%** | 28/34 | 29/33 | 32/33 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
 | [CheatVision](docs/reports/2026-12-30-cheatvision.md) | [83·17·0](data/reports/difficulty/s1/06-CheatVision-01.json) | **83%** | 26/33 | 25/33 | 32/34 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
 
@@ -43,6 +44,8 @@
 [수정 전후 비교와 패인](docs/reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [버전별 경기 기록](data/reports/2026-12-30-cheatmoney-comparison.json)
 
 ### 최근 변경
+
+[프로토스전 수정탑과 테란전 해병 대응](docs/reports/2027-01-01-insane-opening.md)을 검증했습니다. 같은 프로토스전 16경기는 3승에서 10승, 테란전 4경기는 2승에서 3승으로 바뀌었습니다. [종족별 개선 계획](docs/CHEATINSANE_IMPROVEMENT_PLAN.md)에 따라 개발에 사용한 경기는 승급과 분리합니다.
 
 [같은 시드로 16경기를 다시 치른 결과](docs/reports/2027-01-01-insane-rematches.md)를 공개했습니다. 선정한 CheatInsane 14경기에서 기준 버전은 3승 11패, 첫 수정본은 6승 8패, 해병 추격과 공중 견제를 보완한 버전은 7승 7패를 기록했습니다. 해당 표본은 승급과 장기 검증에서 제외했습니다.
 
@@ -140,7 +143,7 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 
 | 검증 항목 | 결과 | 대상 커밋 · 한국 시간 |
 |:---|:---|:---|
-| 봇·도구 테스트 | 2,090 통과 · 0 실패 · 0 오류 · 0 건너뜀 (총 2,090건) | [`3f1b20fa02bd`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/3f1b20fa02bd91a6229b659a113c5383b76c448e) · 2027-01-01 15:48 |
+| 봇·도구 테스트 | 2,091 통과 · 0 실패 · 0 오류 · 0 건너뜀 (총 2,091건) | [`27aba9243e29`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/27aba9243e29f883f0a103dc194c161ca5c390ec) · 2027-01-01 16:05 |
 | 실제 SC2 경기 (이전 커밋) | 2경기 완료 · 0승 2패 0무 · 오류 0건 | [`bd53ff3cc53f`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/bd53ff3cc53f7e2c2ce4cbb95f4cc0e1fa808a8b) · 2026-12-29 13:02 |
 
 경기 실행 완료 · 승률 기준 미설정 · 이 표본의 승률 0.0%

@@ -9,10 +9,11 @@ It uses Overlords and Zerglings to spot threats, adjusts resource gathering and 
 
 ## Current status
 
-**The bot has passed seven of eight stages against the built-in AI.** It won 89 of 100 games in the CheatMoney evaluation. The final stage, CheatInsane, still awaits its promotion trial.
+**The bot has passed seven of eight stages against the built-in AI.** CheatInsane trial 1 ended with 73 wins, 27 losses and 0 draws. It needed 7 more wins to pass.
 
 | Stage | W–L–D | Win rate | Terran | Zerg | Protoss | Tested revision |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [CheatInsane](docs/reports/sc2-difficulty.md) | [73–27–0](data/reports/difficulty/s1/08-CheatInsane-00.json) | **73%** | 25/33 | 29/34 | 19/33 | [`4ff6078`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/4ff6078ebf89d56d493d1df8aa30a9953bab46c8) |
 | [CheatMoney](docs/reports/2026-12-30-cheatmoney.md) | [89–11–0](data/reports/difficulty/s1/07-CheatMoney-00.json) | **89%** | 28/34 | 29/33 | 32/33 | [`a8112a4`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/a8112a42a38fe074ba708038e7a8d5113838a3c0) |
 | [CheatVision](docs/reports/2026-12-30-cheatvision.md) | [83–17–0](data/reports/difficulty/s1/06-CheatVision-01.json) | **83%** | 26/33 | 25/33 | 32/34 | [`fb5b39a`](https://github.com/sun475300-sudo/sc2-swarm-bot/commit/fb5b39afa01846d352f47e34c853021cfe847890) |
 
@@ -42,6 +43,8 @@ We also tested late-game Zerg production in three sets of 100 games on [`a2aef6b
 [Match analysis in Korean](docs/reports/2026-12-30-cheatmoney.md#저그전-후반-생산과-재검증) · [Results by revision](data/reports/2026-12-30-cheatmoney-comparison.json)
 
 ### Recent changes
+
+[Pylon targeting and Marine pursuit](docs/reports/2027-01-01-insane-opening.md) improved results from 3 to 10 wins on 16 matched Protoss seeds and from 2 to 3 wins on four matched Terran seeds. These development games are separate from the promotion samples. [Improvement plan](docs/CHEATINSANE_IMPROVEMENT_PLAN.md)
 
 [Sixteen rematches](docs/reports/2027-01-01-insane-rematches.md) reproduced specific situations from earlier games. In 14 selected CheatInsane games, the baseline won three, the first revision won six, and the follow-up revision won seven after changes to Marine pursuit and air harassment. These games are separate from promotion trials and the long-term campaign.
 
