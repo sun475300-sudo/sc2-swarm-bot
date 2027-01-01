@@ -9,6 +9,7 @@
 | 중간 난이도부터 100경기씩 검증하기 | [8단계 시험 계획과 승급 기준](SC2_DIFFICULTY_PLAN.md) · [시작과 재개](#난이도별-100경기-검증) · [실제 결과](reports/sc2-difficulty.md) |
 | CheatInsane 80승에 도전하기 | [종족별 개선 순서, 같은 시드 비교와 정식 승급 절차](CHEATINSANE_IMPROVEMENT_PLAN.md) · [우선순위와 후속 과제](../ROADMAP.md#남은-일) |
 | CheatInsane 1만 경기 장기 검증 | [누적 기록과 시간 예측](reports/cheatinsane-campaign.md) · [첫 구간의 패인](reports/2027-01-01-cheatinsane.md) · [실행과 재개](SC2_LONG_CAMPAIGN.md) · [경기별 결과와 리플레이 해시](../data/reports/long-campaign/s1/) |
+| 바퀴 소굴의 건설 실패와 재시도 | [건설 지연 원인과 첫 바퀴 생산](reports/2027-01-01-insane-recovery.md) · [8쌍의 재대전 자료](../data/reports/2027-01-01-insane-recovery.json) |
 | 수정탑 파괴 후 증원과 저그전 호위 | [56개 시드에서 재대전](reports/2027-01-01-insane-followup.md) · [112경기 비교 자료](../data/reports/2027-01-01-insane-followup.json) |
 | 첫 저글링 증원과 수정탑 파괴 뒤 교전 | [52개 시드에서 재대전](reports/2027-01-01-insane-reinforcements.md) · [104경기 비교 자료](../data/reports/2027-01-01-insane-reinforcements.json) |
 | 첫 교전에서 수정탑과 해병에 대응하기 | [프로토스·테란전 재대전](reports/2027-01-01-insane-opening.md) · [실제 60경기 근거](../data/reports/2027-01-01-insane-opening.json) |

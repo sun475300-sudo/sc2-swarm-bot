@@ -423,3 +423,41 @@ def test_followup_pairs_link_previous_protoss_replays_and_include_new_zerg_seeds
                     prior = earlier[row["seed"]]
                     assert all(row[k] == v for k, v in prior.items() if k != "number")
                 _check_followup_metrics(row)
+
+
+def test_warren_rematches_include_failed_orders_and_unchanged_controls():
+    report = _read(REPORTS / "2027-01-01-insane-recovery.json")
+    assert report["record"] == "recovery_comparison"
+    assert report["evidence"] == "real_game"
+    assert report["qualifying"] is report["campaign"] is False
+    assert "gate_passed" not in report
+    gate = _read(REPORTS / "difficulty/s1/08-CheatInsane-01.json")
+    pair = report["samples"]["warren"]
+    before, after = pair["before"], pair["after"]
+    assert gate["source_commit"] == before["source_commit"] != after["source_commit"]
+    hashes = {r["replay_sha256"] for r in gate["games"]}
+    seeds = _check_opening_games(before, report, hashes)
+    assert seeds == _check_opening_games(after, report, hashes)
+    assert len(seeds) == 8
+    for race, seed in seeds:
+        assert race == ("Terran" if seed == 100063 else "Zerg")
+        assert 100000 <= seed < 100300
+    for a, b in zip(before["games"], after["games"], strict=True):
+        for row in (a, b):
+            orders = row["warren_orders"]
+            if orders:
+                assert orders == sorted(set(orders))
+                assert 0 < orders[-1] < row["warren_start"] < row["game_seconds"]
+            else:
+                assert row["warren_start"] is None
+            if row["first_roach"] is not None:
+                assert row["warren_start"] < row["first_roach"] < row["game_seconds"]
+        if b["changed_warren_site"]:
+            start, retry = b["warren_orders"]
+            assert 0 < retry - start < 30
+            assert a["warren_orders"][1] - start >= 30
+            assert b["warren_start"] < a["warren_start"]
+        else:
+            assert len(b["warren_orders"]) <= 1
+    changed = [r["seed"] for r in after["games"] if r["changed_warren_site"]]
+    assert changed == [100244]
