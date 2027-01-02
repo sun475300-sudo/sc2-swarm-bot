@@ -22,6 +22,7 @@ class GameConfig:
     """게임 설정 (기본값)"""
 
     USE_ATLAS_OPENING = True
+    USE_EIGHT_WORKER_RUSH = True  # 일벌레 8기로 시작하는 경기에서만 쓴다
 
     # ========== 게임 단계 타이밍 ==========
     OPENING_PHASE_END = 180  # 3분 (오프닝 종료)

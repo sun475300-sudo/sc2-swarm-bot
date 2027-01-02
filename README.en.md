@@ -185,6 +185,10 @@ The default opening in regular and competitive matches draws on [48 public Atlas
 
 Set `GameConfig.USE_ATLAS_OPENING` to `False` in [game_config.py](wicked_zerg_challenger/game_config.py) to start with the standard strategy. Training (`train_mode=True`) keeps its own strategy.
 
+### Games that start with eight workers
+
+Some StarCraft II versions start with 8 Drones and a supply cap of 12. There the default opening is an [early attack with 8 Zerglings and 10 Drones](wicked_zerg_challenger/strategy/eight_worker_rush.py) instead of the Atlas opening. More Zerglings follow the first attack, and Roaches come after them. It is not used on maps with several possible enemy starts, with `--opening pool-pressure` or in training (`train_mode=True`). Set `GameConfig.USE_EIGHT_WORKER_RUSH` to `False` to turn it off.
+
 ## Building the competition file
 
 ```bash

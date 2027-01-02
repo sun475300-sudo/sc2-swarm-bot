@@ -65,9 +65,12 @@ class WickedZergBotProImpl(BotAI):
         if opening not in {"standard", "pool-pressure"}:
             raise ValueError(f"Unknown opening: {opening}")
         self.opening = opening
+        # 결과 기록에 남길, 실제로 진행한 오프닝
+        self.played_opening = opening
         self.pool_pressure = None
         self.atlas_opening = None
         self.worker_rush = WorkerRushDefense(self)
+        self.eight_worker_rush = None
         self.instance_id = instance_id
         self.personality_type = (
             personality  # Store the requested personality type (string)
@@ -358,6 +361,14 @@ class WickedZergBotProImpl(BotAI):
 
             self.atlas_opening = AtlasOpening(self)
 
+        # 따로 요청한 오프닝은 그대로 두고 기본 오프닝만 대신한다.
+        if (
+            GameConfig.USE_EIGHT_WORKER_RUSH
+            and self.opening == "standard"
+            and not self.train_mode
+        ):
+            self.eight_worker_rush = self._prepare_eight_worker_rush()
+
         # === Step integrator initialization ===
         self._step_integrator = BotStepIntegrator(self)
 
@@ -455,37 +466,18 @@ class WickedZergBotProImpl(BotAI):
 
         # Store iteration as attribute for other modules to access
         self.iteration = iteration
+        # 초반 공격이 경기를 맡아도 결과 기록에 쓸 수는 계속 센다.
+        if iteration % 22 == 0:
+            self._track_units()
+            self._track_build_order()
+        if self.eight_worker_rush is not None:
+            if await self._step_eight_worker_rush():
+                return
         self.worker_rush.on_step()
         if self.pool_pressure is not None:
             if await self.pool_pressure.on_step():
                 return
             self.pool_pressure = None
-
-        # * Feature 86: Cache our unit tags for unit lost tracking *
-        if iteration % 22 == 0:
-            if not hasattr(self, "_known_unit_tags"):
-                self._known_unit_tags = {}
-            if hasattr(self, "units"):
-                # Bug fix #3: Prune tags no longer in self.units to prevent unbounded growth
-                current_tags = {unit.tag for unit in self.units}
-                stale_tags = set(self._known_unit_tags.keys()) - current_tags
-                for stale_tag in stale_tags:
-                    del self._known_unit_tags[stale_tag]
-
-                for unit in self.units:
-                    # Bug fix #1: Check BEFORE assignment so new workers are detected
-                    if (
-                        unit.type_id.name == "DRONE"
-                        and unit.tag not in self._known_unit_tags
-                    ):
-                        self._workers_created = getattr(self, "_workers_created", 0) + 1
-                    self._known_unit_tags[unit.tag] = {
-                        "type": unit.type_id.name,
-                        "position": {
-                            "x": round(unit.position.x, 1),
-                            "y": round(unit.position.y, 1),
-                        },
-                    }
 
         # 전략 선택 (한 번만 실행)
         if (
@@ -498,10 +490,6 @@ class WickedZergBotProImpl(BotAI):
 
         if self._step_integrator is None:
             self._step_integrator = BotStepIntegrator(self)
-
-        # * Feature 85: Track key building/upgrade completions *
-        if iteration % 22 == 0:
-            self._track_build_order()
 
         # Execute integrated on_step (모든 핵심 매니저 포함)
         await self._step_integrator.on_step(iteration)
@@ -521,6 +509,36 @@ class WickedZergBotProImpl(BotAI):
                 pass
 
         # Personality module is called in bot_step_integration.py; do not call here.
+
+    def _prepare_eight_worker_rush(self):
+        """일벌레 8기로 시작한 경기면 공격을 준비하고 아니면 None을 돌려준다."""
+        try:
+            from strategy.eight_worker_rush import EightWorkerRush
+
+            if not EightWorkerRush.fits(self):
+                return None
+            rush = EightWorkerRush(self)
+            self.logger.info(
+                f"[RUSH] Chosen against {self.enemy_race}: {rush.settings}"
+            )
+            return rush
+        except Exception:
+            self.logger.exception("[RUSH] Not available, the normal bot plays")
+            return None
+
+    async def _step_eight_worker_rush(self) -> bool:
+        """공격이 스스로 끝나거나 오류가 나면 일반 운영으로 넘긴다."""
+        rush = self.eight_worker_rush
+        try:
+            in_control = await rush.on_step()
+            self.played_opening = "eight-worker-rush"
+        except Exception:
+            self.logger.exception("[RUSH] Error, the normal bot takes over")
+            in_control = False
+        if not in_control:
+            rush.restore_game_step()
+            self.eight_worker_rush = None
+        return in_control
 
     async def on_end(self, game_result):
         try:
@@ -954,6 +972,7 @@ class WickedZergBotProImpl(BotAI):
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
             "result": result_label,
             "opponent_race": opp_race,
+            "opening": self.played_opening,
             "game_duration_seconds": round(game_duration, 1),
             "final_supply": final_supply,
             "final_minerals": final_minerals,
@@ -1155,6 +1174,32 @@ class WickedZergBotProImpl(BotAI):
     # =========================================================================
     # Feature 86: Unit Lost Tracking
     # =========================================================================
+    def _track_units(self) -> None:
+        """Cache our unit tags for unit lost tracking and count new workers."""
+        if not hasattr(self, "_known_unit_tags"):
+            self._known_unit_tags = {}
+        if hasattr(self, "units"):
+            # Bug fix #3: Prune tags no longer in self.units to prevent unbounded growth
+            current_tags = {unit.tag for unit in self.units}
+            stale_tags = set(self._known_unit_tags.keys()) - current_tags
+            for stale_tag in stale_tags:
+                del self._known_unit_tags[stale_tag]
+
+            for unit in self.units:
+                # Bug fix #1: Check BEFORE assignment so new workers are detected
+                if (
+                    unit.type_id.name == "DRONE"
+                    and unit.tag not in self._known_unit_tags
+                ):
+                    self._workers_created = getattr(self, "_workers_created", 0) + 1
+                self._known_unit_tags[unit.tag] = {
+                    "type": unit.type_id.name,
+                    "position": {
+                        "x": round(unit.position.x, 1),
+                        "y": round(unit.position.y, 1),
+                    },
+                }
+
     async def on_unit_destroyed(self, unit_tag: int):
         """Track which of our units died, what type, and when."""
         try:
@@ -1324,6 +1369,8 @@ class WickedZergBotProImpl(BotAI):
         self.atlas_opening = None
         self.pool_pressure = None
         self.worker_rush = WorkerRushDefense(self)
+        self.eight_worker_rush = None
+        self.played_opening = self.opening
         self.blackboard.clear_production_requests()
 
         # DataCacheManager 초기화

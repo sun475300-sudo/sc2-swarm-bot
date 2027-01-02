@@ -269,6 +269,7 @@ def run_single_test(
         "GAME %s/%s: %s vs %s %s", game_num, total, map_name, race.name, diff_name
     )
     start = time.monotonic()
+    player = None
     try:
         if any(
             item is None
@@ -284,7 +285,8 @@ def run_single_test(
         options = {"train_mode": False, "show_debug_overlay": False}
         if opening != "standard":
             options["opening"] = opening
-        bot = Bot(Race.Zerg, WickedZergBotProImpl(**options))
+        player = WickedZergBotProImpl(**options)
+        bot = Bot(Race.Zerg, player)
         if replay_path:
             Path(replay_path).parent.mkdir(parents=True, exist_ok=True)
         result = run_game(
@@ -311,6 +313,8 @@ def run_single_test(
         )
         logger.error("Match failed: %s", error)
         record.update(result="error", error=error, won=False)
+    if player is not None:
+        record["opening"] = player.played_opening
     record["time_seconds"] = round(time.monotonic() - start, 3)
     return record
 

@@ -40,6 +40,14 @@ def test_pool_pressure_does_not_start_a_one_minute_monitor_at_handoff(bot):
     assert bot.multi_test is None
 
 
+def test_eight_worker_rush_runs_without_the_one_minute_monitor(bot):
+    bot.pool_pressure = None
+    bot.eight_worker_rush = object()
+    integration.BotStepIntegrator(bot)
+
+    assert bot.multi_test is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("expanded", [False, True])
 async def test_normal_opening_checks_expansion_on_time(bot, expanded):
