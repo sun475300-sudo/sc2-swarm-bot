@@ -108,6 +108,8 @@ class EightWorkerRush:
     WAVES_UNTIL = 700.0
     # 집결지에서 적 본진까지의 이동 거리
     STAGE_DISTANCE = 55.0
+    # 떠 있는 건물만 남았다고 판단하기까지의 시간(초)
+    FLYING_ONLY_TIME = 60
 
     def __init__(self, bot):
         self.bot = bot
@@ -130,6 +132,7 @@ class EightWorkerRush:
         self.started_at = None
         self.opening = True
         self.cleared_at = None
+        self.flying_since = None
         self.worker_target = None
         self.wave = set()
         self.wave_sent = False
@@ -172,8 +175,10 @@ class EightWorkerRush:
             self.bot.client.game_step = self.normal_step
 
     async def on_step(self) -> bool:
-        """공격이 끝난 뒤에도 경기가 끝날 때까지 모든 유닛을 직접 운영한다."""
+        """모든 유닛을 직접 운영한다. 일반 운영에 넘길 때만 False를 돌려준다."""
         b = self.bot
+        if self._only_flying_left():
+            return False
         step = self.steps
         self.steps += 1
         if not b.townhalls:
@@ -203,6 +208,19 @@ class EightWorkerRush:
         if self.growing:
             self.army.step(home, self.spawn, self.squad, self.seen)
         return True
+
+    def _only_flying_left(self) -> bool:
+        """저글링과 바퀴가 칠 수 없는 떠 있는 건물만 남은 채 1분이 지났는지 본다."""
+        b = self.bot
+        if any(not s.is_flying for s in b.enemy_structures):
+            self.flying_since = None
+        elif self.flying_since is None and b.enemy_structures:
+            self.flying_since = b.time
+        return (
+            self.flying_since is not None
+            and b.time - self.flying_since >= self.FLYING_ONLY_TIME
+            and b.is_visible(self.spawn)
+        )
 
     async def _prepare(self, home) -> None:
         b = self.bot

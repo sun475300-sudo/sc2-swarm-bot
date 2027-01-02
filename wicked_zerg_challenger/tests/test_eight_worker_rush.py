@@ -144,6 +144,24 @@ async def test_error_in_the_rush_hands_the_game_to_the_normal_bot(playing_bot):
     bot.pool_pressure.on_step.assert_awaited_once()
 
 
+async def test_rush_that_ends_itself_hands_the_game_to_the_normal_bot(playing_bot):
+    bot = playing_bot
+    rush = bot.eight_worker_rush
+    bot.client.game_step = 12
+    rush.set_game_step()
+    rush.on_step = AsyncMock(side_effect=[True, False])
+    await bot.on_step(0)
+    assert bot.client.game_step == 4
+    bot.pool_pressure.on_step.assert_not_awaited()
+
+    await bot.on_step(1)
+    assert bot.eight_worker_rush is None
+    assert bot.client.game_step == 12
+    bot.pool_pressure.on_step.assert_awaited_once()
+    assert bot.played_opening == "eight-worker-rush"
+    bot.logger.exception.assert_not_called()
+
+
 async def test_error_while_preparing_the_rush_keeps_the_normal_opening(
     start_bot, monkeypatch
 ):
@@ -591,6 +609,55 @@ async def test_everything_attacks_after_the_last_hatchery_fell():
     game.own.remove(game.hatchery)
     assert await rush.on_step() is True
     assert last_orders(game.units) == [("attack", SPAWN)] * 8
+
+
+async def test_flying_buildings_are_left_to_the_normal_bot_after_a_minute():
+    game, rush = await started(Race.Terran)
+    center = game.add_foe(Unit.COMMANDCENTER, 180)
+    barracks = game.add_foe(Unit.BARRACKSFLYING, 150, 90, is_flying=True)
+    game.seen = {SPAWN}
+    game.time = 300.0
+    assert await rush.on_step() is True
+    game.time = 400.0
+    game.foes.remove(center)
+    assert await rush.on_step() is True
+
+    # out of sight, and only the main base is in view at the right moment
+    game.foes.remove(barracks)
+    game.time = 459.9
+    assert await rush.on_step() is True
+    game.time = 460.0
+    game.seen = set()
+    assert await rush.on_step() is True
+    game.seen = {SPAWN}
+    game.settle()
+    assert await rush.on_step() is False
+    assert game.orders == []
+
+
+async def test_building_on_the_ground_keeps_the_rush_in_control():
+    game, rush = await started(Race.Terran)
+    barracks = game.add_foe(Unit.BARRACKSFLYING, 150, 90, is_flying=True)
+    game.seen = {SPAWN}
+    game.time = 400.0
+    await rush.on_step()
+    barracks.is_flying = False
+    game.time = 430.0
+    await rush.on_step()
+    barracks.is_flying = True
+    for time in (440.0, 499.9):
+        game.time = time
+        assert await rush.on_step() is True
+    game.time = 500.0
+    assert await rush.on_step() is False
+
+
+async def test_enemy_without_known_buildings_is_still_searched():
+    game, rush = await started(Race.Terran)
+    game.seen = {SPAWN}
+    for time in (400.0, 500.0):
+        game.time = time
+        assert await rush.on_step() is True
 
 
 def test_races_have_their_own_settings():

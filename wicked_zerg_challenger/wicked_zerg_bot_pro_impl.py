@@ -547,17 +547,18 @@ class WickedZergBotProImpl(BotAI):
             return None
 
     async def _step_eight_worker_rush(self) -> bool:
-        """공격 중 오류가 나도 경기를 끝내지 않고 일반 운영으로 넘긴다."""
+        """공격이 스스로 끝나거나 오류가 나면 일반 운영으로 넘긴다."""
         rush = self.eight_worker_rush
         try:
             in_control = await rush.on_step()
             self.played_opening = "eight-worker-rush"
-            return in_control
         except Exception:
             self.logger.exception("[RUSH] Error, the normal bot takes over")
+            in_control = False
+        if not in_control:
             rush.restore_game_step()
             self.eight_worker_rush = None
-            return False
+        return in_control
 
     async def on_end(self, game_result):
         try:
