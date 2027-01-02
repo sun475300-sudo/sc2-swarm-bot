@@ -518,7 +518,9 @@ class WickedZergBotProImpl(BotAI):
             if not EightWorkerRush.fits(self):
                 return None
             rush = EightWorkerRush(self)
-            self.logger.info(f"[RUSH] Chosen against {self.enemy_race}: {rush.settings}")
+            self.logger.info(
+                f"[RUSH] Chosen against {self.enemy_race}: {rush.settings}"
+            )
             return rush
         except Exception:
             self.logger.exception("[RUSH] Not available, the normal bot plays")

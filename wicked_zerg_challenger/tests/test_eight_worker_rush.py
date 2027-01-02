@@ -194,9 +194,8 @@ async def test_results_of_a_rush_contain_the_real_counts(
     monkeypatch.setattr(implementation, "__file__", str(tmp_path / "bot.py"))
     bot._organize_replay = Mock()
     bot.eight_worker_rush.on_step = AsyncMock(return_value=True)
-    base, second, pool = (
-        Piece(None, kind, 20) for kind in (Unit.HATCHERY, Unit.HATCHERY, Unit.SPAWNINGPOOL)
-    )
+    base, second = (Piece(None, Unit.HATCHERY, 20) for _ in range(2))
+    pool = Piece(None, Unit.SPAWNINGPOOL, 26)
     drones = [Piece(None, Unit.DRONE, 17) for _ in range(9)]
     bot._starting_base_tags = {base.tag}
     bot.units, bot.structures = Units(drones[:8], bot), Units([base], bot)
@@ -791,7 +790,8 @@ async def test_log_follows_the_course_of_the_attack(caplog):
     assert await rush.on_step() is False
 
     plan, attack, retreat, wave, growth, handover = rush_log(caplog)
-    assert f"{rush.last_departure:.0f} s" in plan and f"{rush.latest_start:.0f} s" in plan
+    assert f"{rush.last_departure:.0f} s" in plan
+    assert f"{rush.latest_start:.0f} s" in plan
     assert "150 s" in attack and "8 zerglings" in attack and "10 drones" in attack
     assert "155 s" in retreat and "10 drones" in retreat and "lost" in retreat
     assert "300 s" in wave and "22 zerglings" in wave
