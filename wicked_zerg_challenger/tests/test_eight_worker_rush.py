@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sc2.data import Race, Result
+from sc2.ids.ability_id import AbilityId
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 from sc2.position import Point2
 from sc2.units import Units
@@ -395,6 +396,31 @@ async def test_rally_is_the_closest_open_place_around_the_enemy_natural():
     assert rush.rally.x == pytest.approx(natural.x - 8 * math.cos(math.pi / 8))
 
 
+async def test_stage_and_rally_are_reachable_without_a_detour():
+    game = new_game()
+    game.add(Unit.DRONE, 17, amount=8)
+    door = HOME.offset((5, 0))
+
+    async def paths(pairs):
+        """No way from our base to the north and a long one to the south."""
+        return [
+            (
+                0
+                if start == door and end.y > 50
+                else start.distance_to(end) + 30 * (start == door and end.y < 45)
+            )
+            for start, end in pairs
+        ]
+
+    game.client.query_pathings = paths
+    rush = EightWorkerRush(game)
+    await rush.on_step()
+    stage = rush.army.stage
+    assert stage.distance_to(SPAWN.offset((-5, 0))) == pytest.approx(55, abs=1)
+    assert 45 <= stage.y <= 50
+    assert 45 <= rush.rally.y <= 50
+
+
 @pytest.mark.parametrize("left, unit", [(1, Unit.DRONE), (2, Unit.ZERGLING)])
 async def test_two_drones_keep_mining_during_the_attack(left, unit):
     game, rush = await started(drones=10 + left)
@@ -409,6 +435,9 @@ async def test_two_drones_keep_mining_during_the_attack(left, unit):
 
 async def test_ten_drones_that_carry_nothing_leave_together():
     game, rush = await started(drones=14)
+    game.time = rush.last_departure
+    await rush.on_step()
+    assert not rush.departed
     game.add(Unit.SPAWNINGPOOL, 26, is_ready=False)
     carrying = list(game.workers)[:2]
     for drone in carrying:
@@ -442,8 +471,52 @@ async def test_attack_waits_for_eight_zerglings_and_all_but_one_drone():
     await rush.on_step()
     assert rush.squad == {u.tag for u in drones[1:] + zerglings}
     late = game.add(Unit.ZERGLING, 30)
+    game.time += 11
     await rush.on_step()
     assert rush.squad == {u.tag for u in [*drones, *zerglings, late]}
+
+
+@pytest.mark.parametrize("enemies", [1, 2])
+async def test_two_enemies_at_the_rally_point_start_the_attack(enemies):
+    game, rush = await started(drones=13)
+    game.add(Unit.SPAWNINGPOOL, 26)
+    game.time = rush.last_departure
+    await rush.on_step()
+    early = [d for d in game.workers if d.tag in rush.drones][:3]
+    for drone in early:
+        drone.place(*rush.rally)
+    game.add_foe(Unit.ZEALOT, rush.rally.x + 5, rush.rally.y, amount=enemies)
+    await rush.on_step()
+    assert rush.squad == ({d.tag for d in early} if enemies == 2 else set())
+
+
+async def test_waiting_zerglings_attack_an_intruder_before_they_leave():
+    game, rush = await started()
+    zergling = game.add(Unit.ZERGLING, 30)
+    probe = game.add_foe(Unit.PROBE, 24)
+    await rush.on_step()
+    assert zergling.given == [("attack", probe)]
+    game.foes.clear()
+    game.settle()
+    await rush.on_step()
+    assert zergling.given == [("move", rush.rally)]
+
+
+async def test_enemy_army_is_remembered_until_it_dies():
+    game, rush = await started()
+    zealot = game.add_foe(Unit.ZEALOT, 100)
+    ray = game.add_foe(Unit.VOIDRAY, 100, is_flying=True)
+    game.add_foe(Unit.PROBE, 100)
+    game.add_foe(Unit.OBSERVER, 100, is_flying=True)
+    game.time = 80.0
+    await rush.on_step()
+    assert rush.seen == {zealot.tag: (80.0, 1.2, False), ray.tag: (80.0, 1.8, True)}
+
+    game.foes.clear()
+    game.time = 90.0
+    game.state.dead_units = {zealot.tag}
+    await rush.on_step()
+    assert list(rush.seen) == [ray.tag]
 
 
 async def test_attack_starts_with_four_zerglings_after_the_latest_start():
@@ -486,13 +559,15 @@ async def test_drones_go_home_once_the_enemy_base_is_cleared():
     await rush.on_step()
     for unit in group:
         unit.place(178)
-    game.seen = {SPAWN}
     game.time += 0.2
     await rush.on_step()
     game.settle()
     game.time += 3.1
     await rush.on_step()
     drones = [u for u in group if u.type_id == Unit.DRONE]
+    assert {d.tag for d in drones} <= rush.squad
+    game.seen = {SPAWN}
+    await rush.on_step()
     zerglings = [u for u in group if u.type_id == Unit.ZERGLING]
     assert last_orders(drones) == [("gather", game.patches[0])] * 10
     hidden = min(
@@ -514,14 +589,30 @@ async def waiting_at_home(race=Race.Protoss):
     return game, rush
 
 
-async def test_new_zerglings_join_a_first_fight_that_is_not_lost():
+@pytest.mark.parametrize("seconds, joins", [(59.9, True), (60.0, False)])
+async def test_new_zerglings_join_the_first_fight_for_a_minute(seconds, joins):
+    game, rush, _ = await attacking()
+    game.time = rush.started_at + 12
+    await rush.on_step()
+    assert rush.opening
+    game.time += 0.1
+    await rush.on_step()
+    assert not rush.opening
+    zergling = game.add(Unit.ZERGLING, 30)
+    game.time = rush.started_at + seconds
+    await rush.on_step()
+    assert (zergling.tag in rush.squad) is joins
+
+
+async def test_only_zerglings_near_home_leave_a_lost_fight():
     game, rush, group = await attacking()
+    zerglings = [u for u in group if u.type_id == Unit.ZERGLING]
+    zerglings[0].place(90)
+    game.add_foe(Unit.ZEALOT, 174, amount=20)
     game.time += 12.1
     await rush.on_step()
-    zergling = game.add(Unit.ZERGLING, 30)
-    game.time += 40
     await rush.on_step()
-    assert zergling.tag in rush.squad
+    assert rush.squad == {z.tag for z in zerglings[1:]}
 
 
 @pytest.mark.parametrize("time, size", [(371.9, 22), (372.0, 8)])
@@ -583,6 +674,39 @@ async def test_waiting_zerglings_send_only_as_many_defenders_as_needed():
     probe = game.add_foe(Unit.PROBE, 24)
     await rush.on_step()
     assert last_orders(zerglings).count(("attack", probe)) == 2
+
+
+@pytest.mark.parametrize("helper", [None, Unit.QUEEN])
+async def test_drones_defend_only_without_a_queen_and_zerglings(helper):
+    game, rush = await waiting_at_home()
+    if helper:
+        game.add(helper, 20)
+    zealot = game.add_foe(Unit.ZEALOT, 28)
+    await rush.on_step()
+    drones = list(game.workers)
+    attacks = last_orders(drones).count(("attack", zealot))
+    assert attacks == (0 if helper else len(drones))
+
+    game.foes.clear()
+    game.settle()
+    await rush.on_step()
+    mining = last_orders(drones).count(("gather", game.patches[0]))
+    assert helper or mining == len(drones)
+
+
+async def test_idle_zerglings_wait_in_front_of_the_hatchery():
+    game, rush = await waiting_at_home()
+    zergling = game.add(Unit.ZERGLING, 20)
+    await rush.on_step()
+    assert zergling.given == [("move", Point2((27, 50)))]
+
+
+async def test_wave_makes_an_overlord_before_the_supply_is_used_up():
+    game, rush = await waiting_at_home()
+    larvae = game.add(Unit.LARVA, 20, amount=2)
+    game.minerals, game.supply_used = 150, 11
+    await rush.on_step()
+    assert trained(larvae) == [Unit.OVERLORD, Unit.DRONE]
 
 
 async def test_larvae_restore_six_drones_before_the_next_zerglings():
@@ -673,6 +797,35 @@ async def test_log_follows_the_course_of_the_attack(caplog):
     assert "300 s" in wave and "22 zerglings" in wave
     assert "400 s" in growth and "3 drones" in growth
     assert "460 s" in handover and "normal bot" in handover
+
+
+@pytest.mark.parametrize("size", [5, 6])
+async def test_six_new_zerglings_follow_a_lost_wave(size):
+    game, rush = await waiting_at_home()
+    lost = game.add(Unit.ZERGLING, 27, amount=22)
+    await rush.on_step()
+    for zergling in lost:
+        game.own.remove(zergling)
+    fresh = game.add(Unit.ZERGLING, 27, amount=size)
+    await rush.on_step()
+    assert rush.growing is (size == 5)
+    leaving = last_orders(fresh).count(("attack", rush.army.stage))
+    assert leaving == (size if size == 6 else 0)
+
+
+async def test_growing_rush_commands_drones_queens_and_roaches():
+    game, rush = await waiting_at_home()
+    game.time = 700.0
+    await rush.on_step()
+    game.settle()
+    drone = game.add(Unit.DRONE, 16)
+    queen = game.add(Unit.QUEEN, 21, energy=25)
+    roaches = game.add(Unit.ROACH, 40, amount=8)
+    await rush.on_step()
+    await rush.on_step()
+    assert ("gather", game.patches[0]) in drone.given
+    assert queen.given == [(AbilityId.EFFECT_INJECTLARVA, game.hatchery)]
+    assert last_orders(roaches) == [("attack", rush.army.stage)] * 8
 
 
 async def test_growth_starts_at_700_seconds_at_the_latest():

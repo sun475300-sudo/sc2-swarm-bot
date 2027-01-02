@@ -157,6 +157,15 @@ def test_zerglings_of_a_lost_fight_avoid_the_fighters(game):
     assert raider.given == [("attack", nexus)]
 
 
+def test_zergling_flees_only_onto_open_ground(game):
+    zergling = game.add(Unit.ZERGLING, 170)
+    game.add_foe(Unit.ZEALOT, 171, amount=4)
+    game.in_pathing_grid = lambda spot: spot[0] > 169
+    fight(game, [zergling])
+    ((name, goal),) = zergling.given
+    assert name == "move" and goal.x > 169
+
+
 def test_fleeing_worker_is_not_followed_out_of_the_base(game):
     zergling = game.add(Unit.ZERGLING, 160)
     game.add_foe(Unit.PROBE, 163)
@@ -196,6 +205,22 @@ def test_last_buildings_are_searched_at_places_out_of_sight(game):
     zergling.given.clear()
     fight(game, [zergling])
     assert zergling.given == [("attack", home_natural)]
+
+
+@pytest.mark.parametrize("width, walks", [(0.5, True), (9, False)])
+def test_stuck_unit_walks_around_only_over_open_ground(game, width, walks):
+    zergling = game.add(Unit.ZERGLING, 168)
+    game.add_foe(Unit.PROBE, 172, amount=4)
+    blocked = [(x, y) for x in range(172, 180) for y in range(40, 61)]
+    blocked = {(x, y) for x, y in blocked if abs(y - 50) <= width}
+    game.in_pathing_grid = lambda spot: (int(spot[0]), round(spot[1])) not in blocked
+    control = fight(game, [zergling])
+    game.settle()
+    game.time += 0.8
+    fight(game, [zergling], control=control)
+    goals = [goal for name, goal in zergling.given if name == "move"]
+    assert len(goals) == walks
+    assert all(game.in_pathing_grid(goal) for goal in goals)
 
 
 def test_stuck_unit_walks_around_the_enemy_workers(game):

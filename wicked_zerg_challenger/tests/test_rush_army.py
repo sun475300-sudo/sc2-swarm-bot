@@ -91,6 +91,16 @@ def test_reinforcements_follow_in_groups_of_four(game, army):
     assert army.front == {u.tag for u in front + late}
 
 
+def test_straggler_returns_to_the_group(game, army):
+    roaches = game.add(Unit.ROACH, 60, amount=8)
+    command(army)
+    for roach in roaches[1:]:
+        roach.place(*STAGE)
+    game.settle()
+    command(army)
+    assert roaches[0].given == [("attack", STAGE)]
+
+
 def test_gathered_group_pushes_unless_the_known_enemy_is_stronger(game, army):
     game.add(Unit.ROACH, 125, amount=8)
     command(army, seen={1: (350.0, 9.0, False)})
