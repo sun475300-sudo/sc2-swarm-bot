@@ -137,11 +137,12 @@ class EightWorkerRush:
 
     @staticmethod
     def fits(bot) -> bool:
-        """일벌레 8기와 보급 한도 12 이하로 시작한 경기인지 확인한다."""
+        """일벌레 8기, 보급 한도 12 이하로 시작했고 적 위치가 하나뿐인지 확인한다."""
         return (
             bot.workers.amount == 8
             and bot.supply_cap <= 12
-            and bool(bot.enemy_start_locations)
+            # 후보가 여럿이면 정찰 없이 빈 기지로 모두 보낼 수 있다.
+            and len(bot.enemy_start_locations) == 1
         )
 
     @property

@@ -359,7 +359,12 @@ class WickedZergBotProImpl(BotAI):
 
             self.atlas_opening = AtlasOpening(self)
 
-        if GameConfig.USE_EIGHT_WORKER_RUSH and not self.train_mode:
+        # 따로 요청한 오프닝은 그대로 두고 기본 오프닝만 대신한다.
+        if (
+            GameConfig.USE_EIGHT_WORKER_RUSH
+            and self.opening == "standard"
+            and not self.train_mode
+        ):
             self.eight_worker_rush = self._prepare_eight_worker_rush()
 
         # === Step integrator initialization ===

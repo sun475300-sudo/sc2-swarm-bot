@@ -31,10 +31,12 @@ def start_bot(monkeypatch, tmp_path):
     factory.return_value.get_all_managers.return_value = {}
     monkeypatch.setattr(manager_factory, "ManagerFactory", factory)
 
-    async def start(workers=8, supply_cap=12, **options):
+    async def start(workers=8, supply_cap=12, enemy_starts=(SPAWN,), **options):
         bot = implementation.WickedZergBotProImpl(**options)
         bot.game_info = SimpleNamespace(
-            map_name="Test", start_locations=[SPAWN], player_start_location=HOME
+            map_name="Test",
+            start_locations=list(enemy_starts),
+            player_start_location=HOME,
         )
         bot.state = SimpleNamespace(game_loop=0)
         bot.enemy_race = Race.Protoss
@@ -48,10 +50,23 @@ def start_bot(monkeypatch, tmp_path):
     return start
 
 
-@pytest.mark.parametrize("opening", ["standard", "pool-pressure"])
-async def test_rush_starts_with_eight_workers_in_every_opening_mode(start_bot, opening):
-    bot = await start_bot(opening=opening)
+async def test_rush_starts_with_eight_workers_by_default(start_bot):
+    bot = await start_bot()
     assert isinstance(bot.eight_worker_rush, EightWorkerRush)
+
+
+async def test_requested_opening_is_played_with_eight_workers(start_bot):
+    bot = await start_bot(opening="pool-pressure")
+    assert bot.eight_worker_rush is None
+    assert bot.pool_pressure is not None
+    assert bot.client.game_step == 12
+
+
+async def test_map_with_several_enemy_starts_keeps_the_normal_bot(start_bot):
+    starts = (SPAWN, Point2((20, 90)), Point2((180, 90)))
+    bot = await start_bot(enemy_starts=starts)
+    assert bot.eight_worker_rush is None
+    assert bot.atlas_opening is not None
 
 
 @pytest.mark.parametrize("workers, cap", [(12, 14), (7, 12), (9, 12), (8, 14)])
@@ -80,8 +95,8 @@ async def test_configuration_can_switch_the_rush_off(start_bot, monkeypatch):
 
 @pytest.fixture
 async def playing_bot(start_bot):
-    """A started pool-pressure game whose managers only count their steps."""
-    bot = await start_bot(opening="pool-pressure")
+    """A started rush; the next manager in line only counts its steps."""
+    bot = await start_bot()
     bot.units = Units([], bot)
     bot.pool_pressure = SimpleNamespace(on_step=AsyncMock(return_value=True))
     bot.logger = Mock()
