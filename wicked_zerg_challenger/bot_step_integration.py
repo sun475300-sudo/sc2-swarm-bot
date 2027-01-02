@@ -529,8 +529,11 @@ class BotStepIntegrator:
         else:
             self.bot.proxy_hatch = None
 
-        # 산란못 압박 중에는 이 관리자가 첫 1분을 관측할 수 없다.
-        if OneMinMultiTest and getattr(bot, "pool_pressure", None) is None:
+        # 이 공격들이 첫 1분을 직접 운영하는 동안에는 이 관리자가 관측할 수 없다.
+        early_attack = getattr(bot, "pool_pressure", None) or getattr(
+            bot, "eight_worker_rush", None
+        )
+        if OneMinMultiTest and early_attack is None:
             self.bot.multi_test = OneMinMultiTest(bot)
             self.logger.info("[INIT] OneMinMultiTest initialized (Phase 9)")
         else:

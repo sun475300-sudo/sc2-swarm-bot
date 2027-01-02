@@ -68,6 +68,7 @@ class WickedZergBotProImpl(BotAI):
         self.pool_pressure = None
         self.atlas_opening = None
         self.worker_rush = WorkerRushDefense(self)
+        self.eight_worker_rush = None
         self.instance_id = instance_id
         self.personality_type = (
             personality  # Store the requested personality type (string)
@@ -358,6 +359,9 @@ class WickedZergBotProImpl(BotAI):
 
             self.atlas_opening = AtlasOpening(self)
 
+        if GameConfig.USE_EIGHT_WORKER_RUSH and not self.train_mode:
+            self.eight_worker_rush = self._prepare_eight_worker_rush()
+
         # === Step integrator initialization ===
         self._step_integrator = BotStepIntegrator(self)
 
@@ -455,6 +459,9 @@ class WickedZergBotProImpl(BotAI):
 
         # Store iteration as attribute for other modules to access
         self.iteration = iteration
+        if self.eight_worker_rush is not None:
+            if await self._step_eight_worker_rush():
+                return
         self.worker_rush.on_step()
         if self.pool_pressure is not None:
             if await self.pool_pressure.on_step():
@@ -521,6 +528,27 @@ class WickedZergBotProImpl(BotAI):
                 pass
 
         # Personality module is called in bot_step_integration.py; do not call here.
+
+    def _prepare_eight_worker_rush(self):
+        """일벌레 8기로 시작한 경기면 공격을 준비하고 아니면 None을 돌려준다."""
+        try:
+            from strategy.eight_worker_rush import EightWorkerRush
+
+            return EightWorkerRush(self) if EightWorkerRush.fits(self) else None
+        except Exception:
+            self.logger.exception("[RUSH] Not available, the normal bot plays")
+            return None
+
+    async def _step_eight_worker_rush(self) -> bool:
+        """공격 중 오류가 나도 경기를 끝내지 않고 일반 운영으로 넘긴다."""
+        rush = self.eight_worker_rush
+        try:
+            return await rush.on_step()
+        except Exception:
+            self.logger.exception("[RUSH] Error, the normal bot takes over")
+            rush.restore_game_step()
+            self.eight_worker_rush = None
+            return False
 
     async def on_end(self, game_result):
         try:
@@ -1324,6 +1352,7 @@ class WickedZergBotProImpl(BotAI):
         self.atlas_opening = None
         self.pool_pressure = None
         self.worker_rush = WorkerRushDefense(self)
+        self.eight_worker_rush = None
         self.blackboard.clear_production_requests()
 
         # DataCacheManager 초기화

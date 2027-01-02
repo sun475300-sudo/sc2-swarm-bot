@@ -107,6 +107,7 @@ entrypoint = runpy.run_path(str(root / 'run.py'), run_name='arena_smoke')
 from sc2.bot_ai import BotAI
 from economy_manager import EconomyManager
 from strategy.atlas_opening import AtlasOpening
+from strategy.eight_worker_rush import EightWorkerRush
 from local_training.production_resilience import ProductionResilience, BALANCER_AVAILABLE
 from local_training.hierarchical_rl.improved_hierarchical_rl import HierarchicalRLSystem
 from arena.preflight_validator import PreflightValidator
