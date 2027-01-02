@@ -4,6 +4,7 @@
 저글링 부대를 더 보내고, 그마저 사라지면 경제를 키워 바퀴로 마무리한다.
 """
 
+import logging
 import math
 from dataclasses import dataclass
 
@@ -21,6 +22,7 @@ from strategy.rush_army import (
 from strategy.rush_fight import HALLS, WORKERS, RushFight, can_be_fought
 from strategy.rush_growth import RushGrowth
 
+logger = logging.getLogger("WickedZergBot")
 # 초당 이동 거리
 DRONE_SPEED = 3.94
 LING_SPEED = 4.13
@@ -174,10 +176,14 @@ class EightWorkerRush:
         if self.normal_step is not None:
             self.bot.client.game_step = self.normal_step
 
+    def _log(self, text, *values) -> None:
+        logger.info(f"[RUSH] {self.bot.time:.0f} s: {text}", *values)
+
     async def on_step(self) -> bool:
         """모든 유닛을 직접 운영한다. 일반 운영에 넘길 때만 False를 돌려준다."""
         b = self.bot
         if self._only_flying_left():
+            self._log("only flying buildings are left, the normal bot takes over")
             return False
         step = self.steps
         self.steps += 1
@@ -235,6 +241,12 @@ class EightWorkerRush:
             key=lambda p: p.distance_to(self.rally),
         )
         self.leg = await b.client.query_pathing(self.rally, front) or 40
+        self._log(
+            "rally %s, drones leave at %.0f s, attack at %.0f s at the latest",
+            self.rally,
+            self.last_departure,
+            self.latest_start,
+        )
 
     async def _find_stage(self, home, door):
         """적 본진까지 이동 거리가 55에 가깝고 돌아가지 않는 넓은 곳을 고른다."""
@@ -414,6 +426,11 @@ class EightWorkerRush:
         if complete or late or met >= 2:
             self.started_at = self.bot.time
             self.squad.update(u.tag for u in arrived)
+            self._log(
+                "attack with %d zerglings and %d drones",
+                zerglings,
+                len(arrived) - zerglings,
+            )
 
     def _walk_to_rally(self, home, waiting, foes) -> None:
         intruders = [e for e in foes if e.distance_to(home) < 22]
@@ -433,10 +450,12 @@ class EightWorkerRush:
         drones = [u for u in b.units if u.tag in self.squad and u.type_id == Unit.DRONE]
         if not drones or b.time - self.started_at < 4 or not self.fight.lost:
             return
-        self._send_home(drones, home)
+        self._send_home(drones, home, "the fight is lost")
         self.retired = {d.tag for d in drones}
 
-    def _send_home(self, drones, home) -> None:
+    def _send_home(self, drones, home, reason) -> None:
+        if drones:
+            self._log("%d drones go home, %s", len(drones), reason)
         patch = self.bot.mineral_field.closest_to(home)
         for drone in drones:
             drone.gather(patch)
@@ -458,7 +477,8 @@ class EightWorkerRush:
             self.cleared_at = b.time
         elif b.time - self.cleared_at > 3 and b.is_visible(self.spawn):
             # 적 본진이 비면 일벌레는 돌아가고 저글링만 남은 건물을 찾는다.
-            self._send_home([u for u in squad if u.type_id == Unit.DRONE], home)
+            drones = [u for u in squad if u.type_id == Unit.DRONE]
+            self._send_home(drones, home, "the enemy base is clear")
             squad = [u for u in squad if u.tag in self.squad]
         if squad:
             self.fight.step(squad, self.spawn, self.settings)
@@ -514,6 +534,7 @@ class EightWorkerRush:
             if len(ready) >= self._wave_size():
                 self.wave |= ready
                 self.wave_sent = True
+                self._log("wave of %d zerglings leaves", len(ready))
                 if outside:
                     wave = [u for u in rest if u.tag in ready]
                     rest = [u for u in rest if u.tag not in ready]
@@ -534,6 +555,8 @@ class EightWorkerRush:
         )
         if beaten or b.time >= self.WAVES_UNTIL:
             self.growing = True
+            drones = b.workers.tags_not_in(self.squad).amount
+            self._log("growth starts with %d drones", drones)
 
     def _wave_size(self) -> int:
         if self.wave_sent:

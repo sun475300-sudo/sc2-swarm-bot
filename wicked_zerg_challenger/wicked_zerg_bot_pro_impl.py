@@ -466,6 +466,10 @@ class WickedZergBotProImpl(BotAI):
 
         # Store iteration as attribute for other modules to access
         self.iteration = iteration
+        # 초반 공격이 경기를 맡아도 결과 기록에 쓸 수는 계속 센다.
+        if iteration % 22 == 0:
+            self._track_units()
+            self._track_build_order()
         if self.eight_worker_rush is not None:
             if await self._step_eight_worker_rush():
                 return
@@ -474,32 +478,6 @@ class WickedZergBotProImpl(BotAI):
             if await self.pool_pressure.on_step():
                 return
             self.pool_pressure = None
-
-        # * Feature 86: Cache our unit tags for unit lost tracking *
-        if iteration % 22 == 0:
-            if not hasattr(self, "_known_unit_tags"):
-                self._known_unit_tags = {}
-            if hasattr(self, "units"):
-                # Bug fix #3: Prune tags no longer in self.units to prevent unbounded growth
-                current_tags = {unit.tag for unit in self.units}
-                stale_tags = set(self._known_unit_tags.keys()) - current_tags
-                for stale_tag in stale_tags:
-                    del self._known_unit_tags[stale_tag]
-
-                for unit in self.units:
-                    # Bug fix #1: Check BEFORE assignment so new workers are detected
-                    if (
-                        unit.type_id.name == "DRONE"
-                        and unit.tag not in self._known_unit_tags
-                    ):
-                        self._workers_created = getattr(self, "_workers_created", 0) + 1
-                    self._known_unit_tags[unit.tag] = {
-                        "type": unit.type_id.name,
-                        "position": {
-                            "x": round(unit.position.x, 1),
-                            "y": round(unit.position.y, 1),
-                        },
-                    }
 
         # 전략 선택 (한 번만 실행)
         if (
@@ -512,10 +490,6 @@ class WickedZergBotProImpl(BotAI):
 
         if self._step_integrator is None:
             self._step_integrator = BotStepIntegrator(self)
-
-        # * Feature 85: Track key building/upgrade completions *
-        if iteration % 22 == 0:
-            self._track_build_order()
 
         # Execute integrated on_step (모든 핵심 매니저 포함)
         await self._step_integrator.on_step(iteration)
@@ -541,7 +515,11 @@ class WickedZergBotProImpl(BotAI):
         try:
             from strategy.eight_worker_rush import EightWorkerRush
 
-            return EightWorkerRush(self) if EightWorkerRush.fits(self) else None
+            if not EightWorkerRush.fits(self):
+                return None
+            rush = EightWorkerRush(self)
+            self.logger.info(f"[RUSH] Chosen against {self.enemy_race}: {rush.settings}")
+            return rush
         except Exception:
             self.logger.exception("[RUSH] Not available, the normal bot plays")
             return None
@@ -1194,6 +1172,32 @@ class WickedZergBotProImpl(BotAI):
     # =========================================================================
     # Feature 86: Unit Lost Tracking
     # =========================================================================
+    def _track_units(self) -> None:
+        """Cache our unit tags for unit lost tracking and count new workers."""
+        if not hasattr(self, "_known_unit_tags"):
+            self._known_unit_tags = {}
+        if hasattr(self, "units"):
+            # Bug fix #3: Prune tags no longer in self.units to prevent unbounded growth
+            current_tags = {unit.tag for unit in self.units}
+            stale_tags = set(self._known_unit_tags.keys()) - current_tags
+            for stale_tag in stale_tags:
+                del self._known_unit_tags[stale_tag]
+
+            for unit in self.units:
+                # Bug fix #1: Check BEFORE assignment so new workers are detected
+                if (
+                    unit.type_id.name == "DRONE"
+                    and unit.tag not in self._known_unit_tags
+                ):
+                    self._workers_created = getattr(self, "_workers_created", 0) + 1
+                self._known_unit_tags[unit.tag] = {
+                    "type": unit.type_id.name,
+                    "position": {
+                        "x": round(unit.position.x, 1),
+                        "y": round(unit.position.y, 1),
+                    },
+                }
+
     async def on_unit_destroyed(self, unit_tag: int):
         """Track which of our units died, what type, and when."""
         try:

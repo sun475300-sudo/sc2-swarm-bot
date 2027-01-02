@@ -22,6 +22,10 @@ from rush_fakes import HOME, SPAWN, Game, Piece, last_orders
 from strategy.eight_worker_rush import SETTINGS, EightWorkerRush
 
 
+def rush_log(caplog):
+    return [r.message for r in caplog.records if r.message.startswith("[RUSH]")]
+
+
 @pytest.fixture
 def start_bot(monkeypatch, tmp_path):
     """Run the real on_start with a given start, without the other managers."""
@@ -163,12 +167,51 @@ async def test_rush_that_ends_itself_hands_the_game_to_the_normal_bot(playing_bo
 
 
 async def test_error_while_preparing_the_rush_keeps_the_normal_opening(
-    start_bot, monkeypatch
+    start_bot, monkeypatch, caplog
 ):
     monkeypatch.setattr(EightWorkerRush, "__init__", Mock(side_effect=ValueError))
     bot = await start_bot()
     assert bot.eight_worker_rush is None
     assert bot.atlas_opening is not None
+    (error,) = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert error.message.startswith("[RUSH]") and error.exc_info[0] is ValueError
+
+
+async def test_log_names_the_chosen_rush_and_its_settings(start_bot, caplog):
+    caplog.set_level("INFO")
+    await start_bot(opening="pool-pressure")
+    assert rush_log(caplog) == []
+    await start_bot()
+    (line,) = rush_log(caplog)
+    assert "Protoss" in line and str(SETTINGS[Race.Protoss]) in line
+
+
+async def test_results_of_a_rush_contain_the_real_counts(
+    playing_bot, monkeypatch, tmp_path
+):
+    bot = playing_bot
+    monkeypatch.setattr(implementation, "__file__", str(tmp_path / "bot.py"))
+    bot._organize_replay = Mock()
+    bot.eight_worker_rush.on_step = AsyncMock(return_value=True)
+    base, second, pool = (
+        Piece(None, kind, 20) for kind in (Unit.HATCHERY, Unit.HATCHERY, Unit.SPAWNINGPOOL)
+    )
+    drones = [Piece(None, Unit.DRONE, 17) for _ in range(9)]
+    bot._starting_base_tags = {base.tag}
+    bot.units, bot.structures = Units(drones[:8], bot), Units([base], bot)
+    await bot.on_step(0)
+    bot.units, bot.structures = Units(drones, bot), Units([base, second, pool], bot)
+    await bot.on_step(22)
+    await bot.on_unit_destroyed(drones[0].tag)
+    await bot.on_end(Result.Victory)
+
+    saved = json.loads((tmp_path / "logs/game_results.json").read_text())[-1]
+    assert saved["workers_created"] == 9
+    assert saved["units_lost"] == 1
+    assert saved["expansions_built"] == 1
+    build = next((tmp_path / "logs").glob("build_order_*.json"))
+    built = [row["structure"] for row in json.loads(build.read_text())["build_order"]]
+    assert built == ["HATCHERY", "HATCHERY", "SPAWNINGPOOL"]
 
 
 async def test_rush_does_not_survive_into_the_next_game(playing_bot):
@@ -592,6 +635,44 @@ async def test_growth_starts_when_the_second_wave_is_gone():
     game.add(Unit.DRONE, 16, amount=7)
     await rush.on_step()
     assert [kind for kind, _ in game.built] == [Unit.ROACHWARREN]
+
+
+async def test_log_follows_the_course_of_the_attack(caplog):
+    caplog.set_level("INFO")
+    game, rush, group = await attacking()
+    for unit in group:
+        unit.place(174)
+    zealots = game.add_foe(Unit.ZEALOT, 178, amount=9)
+    game.time = 155.0
+    await rush.on_step()
+    await rush.on_step()
+    for piece in group:
+        game.own.remove(piece)
+    for zealot in zealots:
+        game.foes.remove(zealot)
+    game.time = 300.0
+    await rush.on_step()
+    zerglings = game.add(Unit.ZERGLING, 27, amount=22)
+    await rush.on_step()
+    await rush.on_step()
+    for zergling in zerglings:
+        game.own.remove(zergling)
+    game.time = 400.0
+    await rush.on_step()
+    await rush.on_step()
+    game.add_foe(Unit.BARRACKSFLYING, 180, is_flying=True)
+    await rush.on_step()
+    game.seen = {SPAWN}
+    game.time = 460.0
+    assert await rush.on_step() is False
+
+    plan, attack, retreat, wave, growth, handover = rush_log(caplog)
+    assert f"{rush.last_departure:.0f} s" in plan and f"{rush.latest_start:.0f} s" in plan
+    assert "150 s" in attack and "8 zerglings" in attack and "10 drones" in attack
+    assert "155 s" in retreat and "10 drones" in retreat and "lost" in retreat
+    assert "300 s" in wave and "22 zerglings" in wave
+    assert "400 s" in growth and "3 drones" in growth
+    assert "460 s" in handover and "normal bot" in handover
 
 
 async def test_growth_starts_at_700_seconds_at_the_latest():
