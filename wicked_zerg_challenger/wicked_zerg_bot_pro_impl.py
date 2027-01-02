@@ -36,6 +36,7 @@ from personality_module import PersonalityMode, PersonalityModule
 
 from utils.game_result import normalize_result, outcome_label
 from utils.logger import setup_logger
+from worker_rush_defense import WorkerRushDefense
 
 
 class WickedZergBotProImpl(BotAI):
@@ -66,6 +67,7 @@ class WickedZergBotProImpl(BotAI):
         self.opening = opening
         self.pool_pressure = None
         self.atlas_opening = None
+        self.worker_rush = WorkerRushDefense(self)
         self.instance_id = instance_id
         self.personality_type = (
             personality  # Store the requested personality type (string)
@@ -119,6 +121,12 @@ class WickedZergBotProImpl(BotAI):
         self._units_lost: List[Dict[str, Any]] = []
         self._workers_created: int = 0
         self._expansions_built: int = 0
+
+    def do(self, action, *args, **kwargs):
+        """모든 유닛 명령이 지나가는 곳. 일꾼 러시 동안 엇갈리는 일벌레 명령을 막는다."""
+        if not isinstance(action, bool) and not self.worker_rush.allows(action):
+            return False
+        return super().do(action, *args, **kwargs)
 
     async def on_start(self):
         """
@@ -447,6 +455,7 @@ class WickedZergBotProImpl(BotAI):
 
         # Store iteration as attribute for other modules to access
         self.iteration = iteration
+        self.worker_rush.on_step()
         if self.pool_pressure is not None:
             if await self.pool_pressure.on_step():
                 return
@@ -589,7 +598,7 @@ class WickedZergBotProImpl(BotAI):
 
                 # Print learning summary every 5 games
                 if self.opponent_modeling.current_opponent:
-                    model = self.opponent_modeling.models.get(
+                    model = self.opponent_modeling.opponent_models.get(
                         self.opponent_modeling.current_opponent
                     )
                     if model and model.games_played > 0 and model.games_played % 5 == 0:
@@ -1314,6 +1323,7 @@ class WickedZergBotProImpl(BotAI):
         self._tracked_structure_tags.clear()
         self.atlas_opening = None
         self.pool_pressure = None
+        self.worker_rush = WorkerRushDefense(self)
         self.blackboard.clear_production_requests()
 
         # DataCacheManager 초기화

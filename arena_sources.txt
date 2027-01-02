@@ -139,3 +139,4 @@ utils/pid_controller.py
 utils/spatial_partition.py
 wicked_zerg_bot_pro_impl.py
 worker_combat_system.py
+worker_rush_defense.py
