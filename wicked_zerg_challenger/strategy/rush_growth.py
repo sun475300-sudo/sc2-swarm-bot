@@ -52,6 +52,12 @@ class RushGrowth:
         b = self.bot
         await type(b).build(b, kind, near=near, placement_step=1, **options)
 
+    def pool_missing(self) -> bool:
+        b = self.bot
+        return not b.structures(Unit.SPAWNINGPOOL) and not b.already_pending(
+            Unit.SPAWNINGPOOL
+        )
+
     async def build_pool(self, home) -> None:
         if self._due("pool", 2):
             center = self.bot.game_info.map_center
@@ -87,11 +93,7 @@ class RushGrowth:
             self.rich = plan.drones >= 11
         tech_drones = 14 if self.rich else 10
 
-        if (
-            not pool
-            and not b.already_pending(Unit.SPAWNINGPOOL)
-            and plan.minerals >= 200
-        ):
+        if self.pool_missing() and plan.minerals >= 200:
             await self.build_pool(home)
         if pool.ready:
             self._first_queen(plan)

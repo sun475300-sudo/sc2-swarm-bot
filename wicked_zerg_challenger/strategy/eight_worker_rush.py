@@ -191,7 +191,7 @@ class EightWorkerRush:
             return True
 
         if not self.growing and b.time < self.WAVES_UNTIL:
-            self._train_wave()
+            await self._train_wave(home)
         else:
             await self.growth.produce(home, self.squad)
         if not self.growing:
@@ -291,6 +291,9 @@ class EightWorkerRush:
         miners = b.workers.tags_not_in(self.drones)
         for worker in miners.idle:
             worker.gather(b.mineral_field.closest_to(home))
+        if Unit.SPAWNINGPOOL not in self.order and self.growth.pool_missing():
+            # 산란못이나 지으러 가던 일벌레를 잃었다.
+            self.order.insert(0, Unit.SPAWNINGPOOL)
         minerals, supply, larvae = b.minerals, b.supply_left, list(b.larva)
         while True:
             kind = self.order[0] if self.order else self._next_unit(miners, supply)
@@ -313,7 +316,7 @@ class EightWorkerRush:
         if (
             self.order
             and self.order[0] == Unit.SPAWNINGPOOL
-            and (pools or b.already_pending(Unit.SPAWNINGPOOL))
+            and not self.growth.pool_missing()
         ):
             self.order.pop(0)
 
@@ -443,10 +446,14 @@ class EightWorkerRush:
             self.fight.step(squad, self.spawn, self.settings)
         self._retire_drones(home)
 
-    def _train_wave(self) -> None:
+    async def _train_wave(self, home) -> None:
         """본진 일벌레를 조금만 채우고 나머지 애벌레는 저글링으로 바꾼다."""
         b = self.bot
-        if not b.structures(Unit.SPAWNINGPOOL).ready:
+        pool_missing = self.growth.pool_missing()
+        if pool_missing and b.minerals >= 200 and b.workers:
+            await self.growth.build_pool(home)
+            return
+        if not pool_missing and not b.structures(Unit.SPAWNINGPOOL).ready:
             return
         minerals, supply = b.minerals, b.supply_left
         drones = b.workers.tags_not_in(self.squad).amount
@@ -466,6 +473,8 @@ class EightWorkerRush:
             if drones < self.worker_target:
                 larva.train(Unit.DRONE)
                 drones += 1
+            elif pool_missing:
+                break
             else:
                 larva.train(Unit.ZERGLING)
             minerals -= 50

@@ -246,6 +246,45 @@ async def test_build_order_is_drone_pool_drones_overlord_zerglings():
     assert trained(larvae) == [overlord, drone, drone, drone]
 
 
+async def test_pool_is_ordered_again_when_its_drone_was_lost():
+    game, rush = await started()
+    drone, pool = Unit.DRONE, Unit.SPAWNINGPOOL
+    rush.order = [pool, drone]
+    game.minerals, game.time = 200, 20.0
+    await rush.on_step()
+    game.pending[pool] = 1
+    await rush.on_step()
+    assert rush.order == [drone]
+
+    game.pending[pool] = 0
+    game.minerals, game.time = 199, 24.0
+    larva = game.add(Unit.LARVA, 20)
+    await rush.on_step()
+    assert larva.given == [] and len(game.built) == 1
+    game.minerals = 200
+    await rush.on_step()
+    assert [kind for kind, _ in game.built] == [pool, pool]
+
+    game.pending[pool] = 1
+    await rush.on_step()
+    await rush.on_step()
+    assert trained([larva]) == [drone] and len(game.built) == 2
+
+
+@pytest.mark.parametrize("departed", [False, True])
+async def test_destroyed_pool_is_replaced_during_the_opening(departed):
+    game, rush = await started(drones=13)
+    rush.order = []
+    pool = game.add(Unit.SPAWNINGPOOL, 26)
+    game.time = rush.last_departure if departed else 60.0
+    await rush.on_step()
+    assert rush.departed is departed
+    game.own.remove(pool)
+    game.minerals = 200
+    await rush.on_step()
+    assert [kind for kind, _ in game.built] == [Unit.SPAWNINGPOOL]
+
+
 async def test_zerglings_wait_for_the_pool_and_for_supply():
     game, rush = await started()
     rush.order = []
@@ -491,6 +530,34 @@ async def test_larvae_restore_six_drones_before_the_next_zerglings():
     game.minerals, game.supply_cap, game.supply_used = 250, 30, 5
     await rush.on_step()
     assert trained(larvae) == [Unit.DRONE] * 3 + [Unit.ZERGLING] * 2
+
+
+async def test_destroyed_pool_is_replaced_while_the_wave_gathers():
+    game, rush = await waiting_at_home()
+    await rush.on_step()
+    game.own.remove(game.structures(Unit.SPAWNINGPOOL).first)
+    game.add(Unit.DRONE, 16, amount=3)
+    larva = game.add(Unit.LARVA, 20)
+    game.minerals, game.supply_cap = 199, 20
+    await rush.on_step()
+    assert larva.given == [] and game.built == []
+    game.minerals = 200
+    await rush.on_step()
+    assert [kind for kind, _ in game.built] == [Unit.SPAWNINGPOOL]
+    assert larva.given == [] and not rush.growing
+
+    game.add(Unit.SPAWNINGPOOL, 26)
+    await rush.on_step()
+    assert trained([larva]) == [Unit.ZERGLING]
+
+
+async def test_drones_return_first_when_pool_and_drones_are_lost():
+    game, rush = await waiting_at_home()
+    game.own = [u for u in game.own if u.type_id == Unit.HATCHERY]
+    larva = game.add(Unit.LARVA, 20)
+    game.minerals, game.supply_used = 200, 0
+    await rush.on_step()
+    assert trained([larva]) == [Unit.DRONE]
 
 
 async def test_growth_starts_when_the_second_wave_is_gone():
