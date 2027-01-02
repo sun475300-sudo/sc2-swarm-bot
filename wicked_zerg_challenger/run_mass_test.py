@@ -269,6 +269,7 @@ def run_single_test(
         "GAME %s/%s: %s vs %s %s", game_num, total, map_name, race.name, diff_name
     )
     start = time.monotonic()
+    player = None
     try:
         if any(
             item is None
@@ -296,7 +297,6 @@ def run_single_test(
             game_time_limit=game_time_limit,
             save_replay_as=str(replay_path) if replay_path else None,
         )
-        record["opening"] = player.played_opening
         result_name = getattr(result, "name", None)
         outcomes = {"Victory": "WIN", "Defeat": "LOSS", "Tie": "TIE"}
         if result_name not in outcomes:
@@ -313,6 +313,8 @@ def run_single_test(
         )
         logger.error("Match failed: %s", error)
         record.update(result="error", error=error, won=False)
+    if player is not None:
+        record["opening"] = player.played_opening
     record["time_seconds"] = round(time.monotonic() - start, 3)
     return record
 

@@ -303,3 +303,18 @@ def test_game_record_names_the_opening_that_was_really_played(
     report = json.loads(output.read_text())
     assert report["settings"]["opening"] == "standard"
     assert report["games"][0]["opening"] == "eight-worker-rush"
+
+
+def test_played_opening_is_recorded_when_the_game_breaks_off(
+    game_engine, tmp_path, monkeypatch
+):
+    def run_game(map_settings, players, **kwargs):
+        players[0][1].played_opening = "eight-worker-rush"
+        raise ConnectionError("SC2 is gone")
+
+    monkeypatch.setattr(runner, "run_game", run_game)
+    output = tmp_path / "broken.json"
+    runner.main(command(output))
+    game = json.loads(output.read_text())["games"][0]
+    assert game["result"] == "error"
+    assert game["opening"] == "eight-worker-rush"

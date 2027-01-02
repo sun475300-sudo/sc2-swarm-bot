@@ -321,10 +321,19 @@ class EightWorkerRush:
         miners = b.workers.tags_not_in(self.drones)
         for worker in miners.idle:
             worker.gather(b.mineral_field.closest_to(home))
-        if Unit.SPAWNINGPOOL not in self.order and self.growth.pool_missing():
-            # 산란못이나 지으러 가던 일벌레를 잃었다.
-            self.order.insert(0, Unit.SPAWNINGPOOL)
         minerals, supply, larvae = b.minerals, b.supply_left, list(b.larva)
+        if self.growth.pool_missing():
+            if Unit.SPAWNINGPOOL not in self.order:
+                # 산란못이나 지으러 가던 일벌레를 잃었다.
+                self.order.insert(0, Unit.SPAWNINGPOOL)
+            at_home = miners.amount + b.already_pending(Unit.DRONE)
+            if (
+                at_home < self.settings.home_drones
+                and supply >= 1
+                and self.order[0] != Unit.DRONE
+            ):
+                # 채광할 일벌레가 없으면 산란못 값도 모이지 않는다.
+                self.order.insert(0, Unit.DRONE)
         while True:
             kind = self.order[0] if self.order else self._next_unit(miners, supply)
             if minerals < COSTS[kind]:
@@ -487,12 +496,10 @@ class EightWorkerRush:
     async def _train_wave(self, home) -> None:
         """본진 일벌레를 조금만 채우고 나머지 애벌레는 저글링으로 바꾼다."""
         b = self.bot
-        pool_missing = self.growth.pool_missing()
-        if pool_missing and b.minerals >= 200 and b.workers:
+        if self.growth.pool_missing() and b.minerals >= 200 and b.workers:
             await self.growth.build_pool(home)
             return
-        if not pool_missing and not b.structures(Unit.SPAWNINGPOOL).ready:
-            return
+        pool_ready = b.structures(Unit.SPAWNINGPOOL).ready
         minerals, supply = b.minerals, b.supply_left
         drones = b.workers.tags_not_in(self.squad).amount
         drones += b.already_pending(Unit.DRONE)
@@ -511,7 +518,7 @@ class EightWorkerRush:
             if drones < self.worker_target:
                 larva.train(Unit.DRONE)
                 drones += 1
-            elif pool_missing:
+            elif not pool_ready:
                 break
             else:
                 larva.train(Unit.ZERGLING)

@@ -131,6 +131,17 @@ async def test_normal_openings_wait_while_the_rush_is_in_control(playing_bot):
     bot.pool_pressure.on_step.assert_not_awaited()
 
 
+async def test_worker_defence_waits_while_the_rush_commands_the_drones(playing_bot):
+    bot = playing_bot
+    bot.worker_rush = Mock()
+    bot.eight_worker_rush.on_step = AsyncMock(side_effect=[True, False])
+    await bot.on_step(0)
+    bot.worker_rush.on_step.assert_not_called()
+
+    await bot.on_step(1)
+    bot.worker_rush.on_step.assert_called_once()
+
+
 async def test_error_in_the_rush_hands_the_game_to_the_normal_bot(playing_bot):
     bot = playing_bot
     rush = bot.eight_worker_rush
@@ -215,8 +226,11 @@ async def test_results_of_a_rush_contain_the_real_counts(
 
 
 async def test_rush_does_not_survive_into_the_next_game(playing_bot):
+    playing_bot.eight_worker_rush.on_step = AsyncMock(return_value=True)
+    await playing_bot.on_step(0)
     playing_bot._reset_all_managers()
     assert playing_bot.eight_worker_rush is None
+    assert playing_bot.played_opening == "standard"
 
 
 def new_game(race=Race.Protoss):
@@ -341,6 +355,27 @@ async def test_destroyed_pool_is_replaced_during_the_opening(departed):
     await rush.on_step()
     assert rush.departed is departed
     game.own.remove(pool)
+    game.minerals = 200
+    await rush.on_step()
+    assert [kind for kind, _ in game.built] == [Unit.SPAWNINGPOOL]
+
+
+@pytest.mark.parametrize("at_home", [0, 1])
+async def test_drones_come_before_a_new_pool_when_too_few_are_at_home(at_home):
+    game, rush = await started(drones=10 + at_home)
+    rush.order = []
+    pool = game.add(Unit.SPAWNINGPOOL, 26)
+    game.time = rush.last_departure
+    await rush.on_step()
+    assert rush.departed
+    game.own.remove(pool)
+    larva = game.add(Unit.LARVA, 20)
+    game.minerals = 200
+    await rush.on_step()
+    assert trained([larva]) == [Unit.DRONE] and game.built == []
+
+    game.own.remove(larva)
+    game.add(Unit.DRONE, 16, amount=2 - at_home)
     game.minerals = 200
     await rush.on_step()
     assert [kind for kind, _ in game.built] == [Unit.SPAWNINGPOOL]
@@ -733,6 +768,27 @@ async def test_destroyed_pool_is_replaced_while_the_wave_gathers():
     game.add(Unit.SPAWNINGPOOL, 26)
     await rush.on_step()
     assert trained([larva]) == [Unit.ZERGLING]
+
+
+async def test_drones_and_overlords_are_made_while_the_new_pool_is_built():
+    game, rush = await waiting_at_home()
+    await rush.on_step()
+    game.own.remove(game.structures(Unit.SPAWNINGPOOL).first)
+    game.add(Unit.SPAWNINGPOOL, 26, is_ready=False)
+    larvae = game.add(Unit.LARVA, 20, amount=8)
+    game.minerals, game.supply_used, game.supply_cap = 1000, 20, 30
+    await rush.on_step()
+    kinds = trained(larvae)
+    assert Unit.DRONE in kinds and Unit.ZERGLING not in kinds
+
+    game, rush = await waiting_at_home()
+    await rush.on_step()
+    game.own.remove(game.structures(Unit.SPAWNINGPOOL).first)
+    game.add(Unit.SPAWNINGPOOL, 26, is_ready=False)
+    larva = game.add(Unit.LARVA, 20)
+    game.minerals, game.supply_used, game.supply_cap = 100, 20, 20
+    await rush.on_step()
+    assert trained([larva]) == [Unit.OVERLORD]
 
 
 async def test_drones_return_first_when_pool_and_drones_are_lost():

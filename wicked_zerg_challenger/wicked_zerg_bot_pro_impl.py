@@ -1370,6 +1370,7 @@ class WickedZergBotProImpl(BotAI):
         self.pool_pressure = None
         self.worker_rush = WorkerRushDefense(self)
         self.eight_worker_rush = None
+        self.played_opening = self.opening
         self.blackboard.clear_production_requests()
 
         # DataCacheManager 초기화
