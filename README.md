@@ -186,6 +186,10 @@ python wicked_zerg_challenger/run_mass_test.py --opponent Terran --difficulty Me
 [게임 설정](wicked_zerg_challenger/game_config.py)에서 `GameConfig.USE_ATLAS_OPENING`을 `False`로 바꾸면 기존 전략으로 시작합니다.
 `train_mode=True`에서는 기존 학습 전략을 유지합니다.
 
+### 일벌레 8기로 시작하는 경기
+
+일부 스타크래프트 II 버전은 일벌레 8기와 보급 한도 12로 시작합니다. 이때 기본 오프닝은 Atlas 전략 대신 [저글링 8기와 일벌레 10기의 초반 공격](wicked_zerg_challenger/strategy/eight_worker_rush.py)을 사용합니다. 첫 공격 뒤에는 저글링을 더 보내고, 이어서 바퀴를 모아 공격합니다. 적 시작 위치가 여러 곳인 맵, `--opening pool-pressure`를 지정한 경기와 `train_mode=True`에는 적용하지 않습니다. `GameConfig.USE_EIGHT_WORKER_RUSH`를 `False`로 바꾸면 끌 수 있습니다.
+
 ## 대회용 파일 만들기
 
 ```bash
