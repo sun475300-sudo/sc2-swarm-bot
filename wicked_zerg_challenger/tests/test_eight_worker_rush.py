@@ -265,7 +265,19 @@ async def test_rally_is_the_closest_open_place_around_the_enemy_natural():
     assert rush.rally.x == pytest.approx(natural.x - 8 * math.cos(math.pi / 8))
 
 
-async def test_ten_drones_without_minerals_leave_and_two_replacements_stay():
+@pytest.mark.parametrize("left, unit", [(1, Unit.DRONE), (2, Unit.ZERGLING)])
+async def test_two_drones_keep_mining_during_the_attack(left, unit):
+    game, rush = await started(drones=10 + left)
+    game.add(Unit.SPAWNINGPOOL, 26)
+    game.time = rush.last_departure
+    await rush.on_step()
+    larva = game.add(Unit.LARVA, 20)
+    game.minerals, game.supply_cap = 50, 20
+    await rush.on_step()
+    assert trained([larva]) == [unit]
+
+
+async def test_ten_drones_that_carry_nothing_leave_together():
     game, rush = await started(drones=14)
     game.add(Unit.SPAWNINGPOOL, 26, is_ready=False)
     carrying = list(game.workers)[:2]

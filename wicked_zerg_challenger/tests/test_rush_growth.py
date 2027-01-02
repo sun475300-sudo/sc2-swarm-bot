@@ -82,6 +82,16 @@ async def test_rich_start_adds_a_queen_before_the_warren(game):
     assert game.built == []
 
 
+async def test_rich_start_waits_for_fourteen_drones_before_the_warren(game):
+    game.add(Unit.QUEEN, 20)
+    game.add(Unit.DRONE, 16, amount=5)
+    growth = await produce(game, minerals=150)
+    assert game.built == []
+    game.add(Unit.DRONE, 16)
+    await produce(game, growth, minerals=150)
+    assert [kind for kind, _ in game.built] == [Unit.ROACHWARREN]
+
+
 async def test_gas_follows_the_number_of_drones(game):
     game.geysers = [Piece(game, Unit.VESPENEGEYSER, 20, y) for y in (43, 57)]
     growth = await produce(game, minerals=25)
