@@ -284,7 +284,8 @@ def run_single_test(
         options = {"train_mode": False, "show_debug_overlay": False}
         if opening != "standard":
             options["opening"] = opening
-        bot = Bot(Race.Zerg, WickedZergBotProImpl(**options))
+        player = WickedZergBotProImpl(**options)
+        bot = Bot(Race.Zerg, player)
         if replay_path:
             Path(replay_path).parent.mkdir(parents=True, exist_ok=True)
         result = run_game(
@@ -295,6 +296,7 @@ def run_single_test(
             game_time_limit=game_time_limit,
             save_replay_as=str(replay_path) if replay_path else None,
         )
+        record["opening"] = player.played_opening
         result_name = getattr(result, "name", None)
         outcomes = {"Victory": "WIN", "Defeat": "LOSS", "Tie": "TIE"}
         if result_name not in outcomes:

@@ -65,6 +65,8 @@ class WickedZergBotProImpl(BotAI):
         if opening not in {"standard", "pool-pressure"}:
             raise ValueError(f"Unknown opening: {opening}")
         self.opening = opening
+        # 결과 기록에 남길, 실제로 진행한 오프닝
+        self.played_opening = opening
         self.pool_pressure = None
         self.atlas_opening = None
         self.worker_rush = WorkerRushDefense(self)
@@ -548,7 +550,9 @@ class WickedZergBotProImpl(BotAI):
         """공격 중 오류가 나도 경기를 끝내지 않고 일반 운영으로 넘긴다."""
         rush = self.eight_worker_rush
         try:
-            return await rush.on_step()
+            in_control = await rush.on_step()
+            self.played_opening = "eight-worker-rush"
+            return in_control
         except Exception:
             self.logger.exception("[RUSH] Error, the normal bot takes over")
             rush.restore_game_step()
@@ -987,6 +991,7 @@ class WickedZergBotProImpl(BotAI):
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
             "result": result_label,
             "opponent_race": opp_race,
+            "opening": self.played_opening,
             "game_duration_seconds": round(game_duration, 1),
             "final_supply": final_supply,
             "final_minerals": final_minerals,

@@ -1,5 +1,6 @@
 """The early attack for games that start with eight workers."""
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from sc2.data import Race
+from sc2.data import Race, Result
 from sc2.ids.unit_typeid import UnitTypeId as Unit
 from sc2.position import Point2
 from sc2.units import Units
@@ -103,6 +104,19 @@ async def playing_bot(start_bot):
     return bot
 
 
+async def test_saved_result_names_the_rush_as_the_opening(
+    playing_bot, monkeypatch, tmp_path
+):
+    bot = playing_bot
+    monkeypatch.setattr(implementation, "__file__", str(tmp_path / "bot.py"))
+    bot._organize_replay = Mock()
+    bot.eight_worker_rush.on_step = AsyncMock(return_value=True)
+    await bot.on_step(0)
+    await bot.on_end(Result.Victory)
+    saved = json.loads((tmp_path / "logs/game_results.json").read_text())
+    assert saved[-1]["opening"] == "eight-worker-rush"
+
+
 async def test_normal_openings_wait_while_the_rush_is_in_control(playing_bot):
     bot = playing_bot
     bot.eight_worker_rush.on_step = AsyncMock(return_value=True)
@@ -124,6 +138,7 @@ async def test_error_in_the_rush_hands_the_game_to_the_normal_bot(playing_bot):
     bot.client.game_step = 12
     await bot.on_step(0)
     assert bot.eight_worker_rush is None
+    assert bot.played_opening == "standard"
     assert bot.client.game_step == 12
     bot.logger.exception.assert_called_once()
     bot.pool_pressure.on_step.assert_awaited_once()

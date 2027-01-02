@@ -14,6 +14,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_mass_test as runner
 
 
+class FakeBot(dict):
+    """The options of the bot; like the real one it names the opening it played."""
+
+    def __init__(self, **options):
+        super().__init__(options)
+        self.played_opening = options.get("opening", "standard")
+
+
 @pytest.fixture
 def game_engine(monkeypatch):
     """Keep the real result enums but replace only the external SC2 process boundary."""
@@ -21,7 +29,7 @@ def game_engine(monkeypatch):
 
     calls = []
     monkeypatch.setattr(runner, "maps", SimpleNamespace(get=lambda name: name))
-    monkeypatch.setattr(runner, "WickedZergBotProImpl", lambda **kwargs: kwargs)
+    monkeypatch.setattr(runner, "WickedZergBotProImpl", FakeBot)
     monkeypatch.setattr(runner, "Bot", lambda race, bot: (race, bot))
     monkeypatch.setattr(runner, "Computer", lambda race, difficulty: (race, difficulty))
 
@@ -278,3 +286,20 @@ def test_explicit_opening_is_used_by_the_bot_and_reported(game_engine, tmp_path)
     report = json.loads(output.read_text())
     assert report["settings"]["opening"] == "pool-pressure"
     assert report["games"][0]["opening"] == "pool-pressure"
+
+
+def test_game_record_names_the_opening_that_was_really_played(
+    game_engine, tmp_path, monkeypatch
+):
+    from sc2.data import Result
+
+    def run_game(map_settings, players, **kwargs):
+        players[0][1].played_opening = "eight-worker-rush"
+        return Result.Defeat
+
+    monkeypatch.setattr(runner, "run_game", run_game)
+    output = tmp_path / "rush.json"
+    runner.main(command(output))
+    report = json.loads(output.read_text())
+    assert report["settings"]["opening"] == "standard"
+    assert report["games"][0]["opening"] == "eight-worker-rush"
